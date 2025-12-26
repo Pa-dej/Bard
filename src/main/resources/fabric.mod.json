@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "bard",
+  "version": "${version}",
+  "name": "Bard",
+  "description": "Somethings in my live is never change",
+  "authors": [],
+  "contact": {},
+  "license": "All-Rights-Reserved",
+  "icon": "assets/bard/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "padej.bard.Bard"
+    ]
+  },
+  "mixins": [
+    "bard.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}"
+  }
+}

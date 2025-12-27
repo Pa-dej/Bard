@@ -4,11 +4,9 @@ import com.mojang.brigadier.CommandDispatcher;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.command.CommandRegistryAccess;
-import net.minecraft.util.math.MathHelper;
 import padej.bard.screen.RhythmGameScreen;
-
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class BardCommand {
     public static void register(
@@ -25,13 +23,32 @@ public class BardCommand {
     }
 
     private static void scheduleScreenOpen() {
-        AtomicInteger tickCounter = new AtomicInteger(0);
-
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            int currentTick = tickCounter.incrementAndGet();
-            if (currentTick == 10) {
-                client.setScreen(new RhythmGameScreen());
-            }
+        new TickScheduler(10, () -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            client.setScreen(new RhythmGameScreen());
         });
+    }
+
+    private static class TickScheduler implements ClientTickEvents.EndTick {
+        private int ticksRemaining;
+        private final Runnable action;
+        private boolean executed = false;
+
+        public TickScheduler(int ticks, Runnable action) {
+            this.ticksRemaining = ticks;
+            this.action = action;
+            ClientTickEvents.END_CLIENT_TICK.register(this);
+        }
+
+        @Override
+        public void onEndTick(MinecraftClient client) {
+            if (executed) return;
+
+            ticksRemaining--;
+            if (ticksRemaining <= 0) {
+                action.run();
+                executed = true;
+            }
+        }
     }
 }

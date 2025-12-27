@@ -8,7 +8,9 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
+import padej.bard.game.LoopLine;
 import padej.bard.game.Note;
+import padej.bard.game.NoteParticle;
 import padej.bard.game.RhythmGame;
 
 public class RhythmGameScreen extends Screen {
@@ -17,8 +19,6 @@ public class RhythmGameScreen extends Screen {
     
     // Константы для отображения
     private static final int LANE_WIDTH = 80;
-    private static final int LANE_HEIGHT = 500;
-    private static final int LANES_START_X = 200;
     private static final int NOTE_SIZE = 60;
     
     // Новые цвета для клавиш
@@ -52,10 +52,23 @@ public class RhythmGameScreen extends Screen {
         this.game = new RhythmGame();
         this.lastUpdateTime = System.nanoTime();
     }
+    
+    public RhythmGameScreen(String songName) {
+        this(songName, 4); // По умолчанию 4 дорожки
+    }
+    
+    public RhythmGameScreen(String songName, int laneCount) {
+        super(Text.of(songName != null ? "Rhythm Game - " + songName + " (" + laneCount + " lanes)" : "Rhythm Game"));
+        this.game = new RhythmGame(songName, laneCount);
+        this.lastUpdateTime = System.nanoTime();
+    }
 
     @Override
     protected void init() {
         super.init();
+        
+        // Передаем ширину экрана в игру для правильного расчета позиций частиц
+        game.setScreenWidth(this.width);
         
         // Сохраняем текущие настройки и устанавливаем фиксированный FPS
         saveFPS = options.getMaxFps().getValue();
@@ -70,6 +83,7 @@ public class RhythmGameScreen extends Screen {
 
         updateGame();
         renderGameField(context);
+        renderLoopLines(context); // Рендерим линии зацикливания перед нотами
         renderNotes(context, delta);
         renderUI(context);
     }
@@ -85,103 +99,272 @@ public class RhythmGameScreen extends Screen {
     }
     
     private void renderGameField(DrawContext context) {
-        for (int i = 0; i < 6; i++) {
-            int x = LANES_START_X + i * LANE_WIDTH;
-            int color = LANE_COLORS[i];
+        int laneCount = game.getLaneCount();
+        int startX = calculateLanesStartX(laneCount);
+        
+        // ИСПРАВЛЕНО: Столбики на весь экран с подсветкой при нажатии
+        for (int i = 0; i < laneCount; i++) {
+            int x = startX + i * LANE_WIDTH;
+            int color = getLaneColor(i, laneCount);
             
-            context.fill(x, 50, x + LANE_WIDTH - 5, 50 + LANE_HEIGHT,
-                        (color & 0xFFFFFF) | 0x30000000);
+            // Определяем тип ноты для этой дорожки
+            Note.NoteType noteType = getNoteTypeForLaneIndex(i, laneCount);
             
-            context.fill(x, 50, x + 2, 50 + LANE_HEIGHT, 0xFFFFFFFF);
-            context.fill(x + LANE_WIDTH - 5, 50, x + LANE_WIDTH - 3, 50 + LANE_HEIGHT, 0xFFFFFFFF);
+            // Увеличиваем яркость дорожки при нажатии клавиши
+            int backgroundColor;
+            if (game.isKeyHighlighted(noteType)) {
+                // Более яркий фон при нажатии (60% прозрачности)
+                backgroundColor = (color & 0xFFFFFF) | 0x60000000;
+            } else {
+                // Обычный фон (30% прозрачности)
+                backgroundColor = (color & 0xFFFFFF) | 0x30000000;
+            }
+            
+            // Рендерим столбик на всю высоту экрана
+            context.fill(x, 0, x + LANE_WIDTH - 5, this.height, backgroundColor);
         }
         
         // Зона попадания - делаем её более заметной
         int hitZoneY = (int) game.getHitZoneY();
+        int totalWidth = laneCount * LANE_WIDTH - 5;
         
         // Основная зона попадания (желтая)
-        context.fill(LANES_START_X, hitZoneY - 5, 
-                    LANES_START_X + 6 * LANE_WIDTH - 5, hitZoneY + 5, 0xFFFFFF00);
+        context.fill(startX, hitZoneY - 5, 
+                    startX + totalWidth, hitZoneY + 5, 0xFFFFFF00);
         
         // Perfect зона (зеленая)
-        context.fill(LANES_START_X, hitZoneY - 15, 
-                    LANES_START_X + 6 * LANE_WIDTH - 5, hitZoneY - 10, 0xFF00FF00);
-        context.fill(LANES_START_X, hitZoneY + 10, 
-                    LANES_START_X + 6 * LANE_WIDTH - 5, hitZoneY + 15, 0xFF00FF00);
+        context.fill(startX, hitZoneY - 15, 
+                    startX + totalWidth, hitZoneY - 10, 0xFF00FF00);
+        context.fill(startX, hitZoneY + 10, 
+                    startX + totalWidth, hitZoneY + 15, 0xFF00FF00);
         
         // Good зона (оранжевая)
-        context.fill(LANES_START_X, hitZoneY - 30, 
-                    LANES_START_X + 6 * LANE_WIDTH - 5, hitZoneY - 25, 0xFFFF8800);
-        context.fill(LANES_START_X, hitZoneY + 25, 
-                    LANES_START_X + 6 * LANE_WIDTH - 5, hitZoneY + 30, 0xFFFF8800);
+        context.fill(startX, hitZoneY - 30, 
+                    startX + totalWidth, hitZoneY - 25, 0xFFFF8800);
+        context.fill(startX, hitZoneY + 25, 
+                    startX + totalWidth, hitZoneY + 30, 0xFFFF8800);
         
-        // Подписи клавиш
-        for (int i = 0; i < 6; i++) {
-            int x = LANES_START_X + i * LANE_WIDTH + LANE_WIDTH / 2;
-            context.drawCenteredTextWithShadow(this.textRenderer, KEY_LABELS[i], 
-                                             x, hitZoneY + 20, 0xFFFFFFFF);
+        // ИСПРАВЛЕНО: Подписи клавиш с подсветкой при нажатии
+        for (int i = 0; i < laneCount; i++) {
+            int x = startX + i * LANE_WIDTH + LANE_WIDTH / 2;
+            String keyLabel = getLaneKeyLabel(i, laneCount);
+            
+            // Определяем тип ноты для этой дорожки
+            Note.NoteType noteType = getNoteTypeForLaneIndex(i, laneCount);
+            
+            // Выбираем цвет: белый если клавиша нажата, иначе цвет дорожки
+            int labelColor;
+            if (game.isKeyHighlighted(noteType)) {
+                labelColor = 0xFFFFFFFF; // Белый цвет при нажатии
+            } else {
+                labelColor = getLaneColor(i, laneCount) | 0xFF000000; // Цвет дорожки
+            }
+            
+            // Рендерим увеличенный текст (масштаб 2x)
+            context.getMatrices().push();
+            context.getMatrices().translate(x, hitZoneY + 35, 0);
+            context.getMatrices().scale(2.0f, 2.0f, 1.0f);
+            context.drawCenteredTextWithShadow(this.textRenderer, keyLabel, 
+                                             0, 0, labelColor);
+            context.getMatrices().pop();
+        }
+    }
+    
+    /**
+     * Вычисляет стартовую X позицию для центрирования дорожек по горизонтали
+     */
+    private int calculateLanesStartX(int laneCount) {
+        // Центрируем дорожки по горизонтали экрана
+        int totalLanesWidth = laneCount * LANE_WIDTH;
+        return (this.width - totalLanesWidth) / 2;
+    }
+    
+    /**
+     * Получает цвет дорожки в зависимости от режима
+     */
+    private int getLaneColor(int laneIndex, int laneCount) {
+        if (laneCount == 4) {
+            // 4 дорожки: X(зеленый), C(желтый), M(голубой), <(фиолетовый)
+            return switch (laneIndex) {
+                case 0 -> 0x2ecc71; // X - зеленый
+                case 1 -> 0xf1c40f; // C - желтый  
+                case 2 -> 0x34dadb; // M - голубой
+                case 3 -> 0xa582ed; // < - фиолетовый
+                default -> LANE_COLORS[0];
+            };
+        } else {
+            // 6 дорожек - используем оригинальные цвета
+            return LANE_COLORS[laneIndex];
+        }
+    }
+    
+    /**
+     * Получает тип ноты для индекса дорожки
+     */
+    private Note.NoteType getNoteTypeForLaneIndex(int laneIndex, int laneCount) {
+        if (laneCount == 4) {
+            // 4 дорожки: X, C, M, <
+            return switch (laneIndex) {
+                case 0 -> Note.NoteType.X;
+                case 1 -> Note.NoteType.C;
+                case 2 -> Note.NoteType.M;
+                case 3 -> Note.NoteType.COMMA; // <
+                default -> Note.NoteType.X;
+            };
+        } else {
+            // 6 дорожек: Z, X, C, M, <, >
+            return switch (laneIndex) {
+                case 0 -> Note.NoteType.Z;
+                case 1 -> Note.NoteType.X;
+                case 2 -> Note.NoteType.C;
+                case 3 -> Note.NoteType.M;
+                case 4 -> Note.NoteType.COMMA;
+                case 5 -> Note.NoteType.PERIOD;
+                default -> Note.NoteType.Z;
+            };
+        }
+    }
+    
+    /**
+     * Получает подпись клавиши для дорожки
+     */
+    private String getLaneKeyLabel(int laneIndex, int laneCount) {
+        if (laneCount == 4) {
+            // 4 дорожки: X, C, M, <
+            return switch (laneIndex) {
+                case 0 -> "X";
+                case 1 -> "C";
+                case 2 -> "M";
+                case 3 -> "<";
+                default -> "?";
+            };
+        } else {
+            // 6 дорожек - используем оригинальные подписи
+            return KEY_LABELS[laneIndex];
+        }
+    }
+    
+    /**
+     * Получает индекс дорожки для типа ноты в зависимости от режима
+     */
+    private int getLaneIndexForNoteType(Note.NoteType noteType, int laneCount) {
+        if (laneCount == 4) {
+            // 4 дорожки: X=0, C=1, M=2, <=3
+            return switch (noteType) {
+                case X -> 0;
+                case C -> 1;
+                case M -> 2;
+                case COMMA -> 3; // <
+                default -> 0; // Fallback
+            };
+        } else {
+            // 6 дорожек - используем оригинальные индексы
+            return noteType.getLane();
+        }
+    }
+    
+    /**
+     * ИСПРАВЛЕНО: Рендерит тонкие серые линии зацикливания
+     */
+    private void renderLoopLines(DrawContext context) {
+        int laneCount = game.getLaneCount();
+        int startX = calculateLanesStartX(laneCount);
+        int totalWidth = laneCount * LANE_WIDTH - 5;
+        
+        for (LoopLine loopLine : game.getLoopLines()) {
+            if (loopLine.shouldRemove()) continue;
+            
+            float lineY = loopLine.getCurrentY();
+            int renderY = Math.round(lineY);
+            
+            // Получаем цвет и прозрачность линии
+            int baseColor = loopLine.getColor();
+            float alpha = loopLine.getAlpha();
+            
+            // Применяем прозрачность к цвету
+            int alphaValue = Math.round(alpha * 255);
+            int colorWithAlpha = (baseColor & 0x00FFFFFF) | (alphaValue << 24);
+            
+            // ИСПРАВЛЕНО: Рендерим очень тонкую линию (1 пиксель)
+            context.fill(startX, renderY, startX + totalWidth, renderY + 1, colorWithAlpha);
         }
     }
     
     private void renderNotes(DrawContext context, float delta) {
+        int laneCount = game.getLaneCount();
+        int startX = calculateLanesStartX(laneCount);
+        
         for (Note note : game.getNotes()) {
             if (note.shouldRemove()) continue;
             
-            int laneX = LANES_START_X + note.getType().getLane() * LANE_WIDTH;
+            int laneX = startX + getLaneIndexForNoteType(note.getType(), laneCount) * LANE_WIDTH;
             int noteX = laneX + (LANE_WIDTH - NOTE_SIZE) / 2;
             float noteY = note.getCurrentY();
             
             // Используем точные float координаты для плавного рендеринга
             int renderY = Math.round(noteY); // Округляем для четкости
             
-            try {
-                // Пытаемся рендерить ноту с текстурой
-                Identifier noteTexture = NOTE_TEXTURES[note.getType().getLane()];
-                context.drawTexture(RenderLayer::getGuiTextured, noteTexture, 
-                                  noteX, renderY, 0, 0, NOTE_SIZE, NOTE_SIZE, NOTE_SIZE, NOTE_SIZE);
-            } catch (Exception e) {
-                // Fallback: рендерим цветной квадрат если текстура не загрузилась
-                int color = note.getType().getColor() | 0xFF000000;
-                context.fill(noteX, renderY, noteX + NOTE_SIZE, renderY + NOTE_SIZE, color);
+            // Применяем анимацию исчезновения
+            if (note.isDisappearing()) {
+                context.getMatrices().push();
                 
-                // Белая граница для fallback
-                context.fill(noteX, renderY, noteX + NOTE_SIZE, renderY + 2, 0xFFFFFFFF);
-                context.fill(noteX, renderY + NOTE_SIZE - 2, noteX + NOTE_SIZE, renderY + NOTE_SIZE, 0xFFFFFFFF);
-                context.fill(noteX, renderY, noteX + 2, renderY + NOTE_SIZE, 0xFFFFFFFF);
-                context.fill(noteX + NOTE_SIZE - 2, renderY, noteX + NOTE_SIZE, renderY + NOTE_SIZE, 0xFFFFFFFF);
+                float scale = note.getScale();
+                float alpha = note.getAlpha();
+                
+                // Центрируем масштабирование
+                float centerX = noteX + NOTE_SIZE / 2.0f;
+                float centerY = renderY + NOTE_SIZE / 2.0f;
+                
+                context.getMatrices().translate(centerX, centerY, 0);
+                context.getMatrices().scale(scale, scale, 1.0f);
+                context.getMatrices().translate(-centerX, -centerY, 0);
+                
+                // Рендерим с прозрачностью
+                renderNoteWithAlpha(context, note, noteX, renderY, alpha);
+                
+                context.getMatrices().pop();
+            } else {
+                // Обычный рендеринг
+                renderNoteWithAlpha(context, note, noteX, renderY, 1.0f);
             }
         }
         
-        // Рендерим эффекты попаданий
-        renderHitEffects(context, delta);
+        // Рендерим партиклы
+        renderParticles(context, delta);
     }
     
-    private void renderHitEffects(DrawContext context, float delta) {
-        for (RhythmGame.HitEffect effect : game.getHitEffects()) {
-            int laneX = LANES_START_X + effect.getLane() * LANE_WIDTH;
-            int effectX = laneX + LANE_WIDTH / 2;
-            int effectY = (int) effect.getY();
+    private void renderNoteWithAlpha(DrawContext context, Note note, int noteX, int renderY, float alpha) {
+        try {
+            // Пытаемся рендерить ноту с текстурой
+            Identifier noteTexture = NOTE_TEXTURES[note.getType().getLane()];
             
-            context.getMatrices().push();
-            
-            // Применяем масштабирование и прозрачность
-            float scale = effect.getScale();
-            float alpha = effect.getAlpha();
-            
-            context.getMatrices().translate(effectX, effectY, 0);
-            context.getMatrices().scale(scale, scale, 1.0f);
-            
-            // Цвет с альфа-каналом
-            int color = effect.getType().getColor();
+            if (alpha < 1.0f) {
+                // Для прозрачности используем цветной квадрат с альфа-каналом
+                int color = note.getType().getColor();
+                int alphaColor = ((int)(alpha * 255) << 24) | (color & 0xFFFFFF);
+                context.fill(noteX, renderY, noteX + NOTE_SIZE, renderY + NOTE_SIZE, alphaColor);
+            } else {
+                // Обычный рендеринг текстуры
+                context.drawTexture(RenderLayer::getGuiTextured, noteTexture, 
+                                  noteX, renderY, 0, 0, NOTE_SIZE, NOTE_SIZE, NOTE_SIZE, NOTE_SIZE);
+            }
+        } catch (Exception e) {
+            // Fallback: рендерим цветной квадрат если текстура не загрузилась
+            int color = note.getType().getColor();
             int alphaColor = ((int)(alpha * 255) << 24) | (color & 0xFFFFFF);
+            context.fill(noteX, renderY, noteX + NOTE_SIZE, renderY + NOTE_SIZE, alphaColor);
+        }
+    }
+    
+    private void renderParticles(DrawContext context, float delta) {
+        for (NoteParticle particle : game.getParticles()) {
+            int x = Math.round(particle.getX());
+            int y = Math.round(particle.getY());
+            int size = particle.getSize();
+            int color = particle.getColorWithAlpha();
             
-            // Рендерим текст эффекта
-            String text = effect.getType().getText();
-            int textWidth = this.textRenderer.getWidth(text);
-            context.drawTextWithShadow(this.textRenderer, text, 
-                                     -textWidth / 2, -4, alphaColor);
-            
-            context.getMatrices().pop();
+            // Рендерим партикл как маленький квадрат
+            context.fill(x - size/2, y - size/2, x + size/2, y + size/2, color);
         }
     }
     
@@ -205,10 +388,6 @@ public class RhythmGameScreen extends Screen {
                                  10, 75, 0xFFFF8800);
         context.drawTextWithShadow(this.textRenderer, "Miss: " + game.getMissedHits(), 
                                  10, 90, 0xFFFF0000);
-        
-        // FPS информация для отладки
-        context.drawTextWithShadow(this.textRenderer, "FPS: 100 (Fixed)", 
-                                 10, this.height - 20, 0xFF888888);
         
         // Инструкции
         context.drawCenteredTextWithShadow(this.textRenderer, 

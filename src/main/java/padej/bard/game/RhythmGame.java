@@ -31,6 +31,9 @@ public class RhythmGame {
     private float practiceStepTempo = 1.0f;
     private float practiceCurrentTempo = 10.0f;
     
+    // НОВОЕ: Автоматический режим
+    private boolean autoMode = false;
+    
     private long gameStartTime;
     private int score = 0;
     private int combo = 0;
@@ -198,6 +201,11 @@ public class RhythmGame {
     public void update(float deltaTime) {
         long currentTime = System.currentTimeMillis();
         
+        // НОВОЕ: Автоматическое прожимание нот в идеальный тайминг
+        if (autoMode) {
+            autoHitNotes(currentTime);
+        }
+        
         // Управление циклами песни
         if (usingNBSPatterns && !nbsPatterns.isEmpty()) {
             manageSongCycle(currentTime);
@@ -237,6 +245,50 @@ public class RhythmGame {
             loopLine.update(deltaTime, currentTime);
             return loopLine.shouldRemove();
         });
+    }
+    
+    /**
+     * НОВОЕ: Автоматически прожимает ноты в идеальный тайминг
+     */
+    private void autoHitNotes(long currentTime) {
+        List<Note> notesToAutoHit = new ArrayList<>();
+        
+        // Ищем ноты, которые находятся в идеальной зоне попадания для Perfect результата
+        for (Note note : notes) {
+            if (!note.isHit() && !note.isMissed()) {
+                // ИСПРАВЛЕНО: Проверяем центр ноты, как в методе hit() класса Note
+                float noteCenterY = note.getCurrentY() + 30; // NOTE_SIZE/2 = 30
+                float distanceFromHitZone = Math.abs(noteCenterY - hitZoneY);
+                
+                // ИСПРАВЛЕНО: Используем зону Perfect из Note.java (расстояние <= 15 пикселей)
+                // Но делаем еще более точную зону для гарантированного Perfect (5 пикселей)
+                if (distanceFromHitZone <= 5.0f) { 
+                    notesToAutoHit.add(note);
+                }
+            }
+        }
+        
+        // Прожимаем найденные ноты
+        for (Note note : notesToAutoHit) {
+            // Симулируем нажатие клавиши для подсветки
+            keyPressTime.put(note.getType(), currentTime);
+            
+            // Прожимаем ноту с идеальным результатом
+            Note.HitResult result = note.hit(hitZoneY);
+            handleHitResult(result, note.getType().getLane(), note);
+            
+            // Воспроизводим звук
+            if (note.hasNbsSound()) {
+                playNBSNoteSound(note);
+            } else {
+                playDefaultNoteSound(note.getType());
+            }
+            
+            // Создаем партиклы при попадании
+            if (result != Note.HitResult.MISS) {
+                createHitParticles(note);
+            }
+        }
     }
     
     /**
@@ -697,6 +749,21 @@ public class RhythmGame {
      */
     public boolean isPracticeMode() {
         return practiceMode;
+    }
+    
+    /**
+     * НОВОЕ: Проверяет, активен ли автоматический режим
+     */
+    public boolean isAutoMode() {
+        return autoMode;
+    }
+    
+    /**
+     * НОВОЕ: Переключает автоматический режим
+     */
+    public void toggleAutoMode() {
+        autoMode = !autoMode;
+        System.out.println("Автоматический режим: " + (autoMode ? "ВКЛЮЧЕН" : "ВЫКЛЮЧЕН"));
     }
     
     /**

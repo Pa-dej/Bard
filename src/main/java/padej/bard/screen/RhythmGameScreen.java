@@ -75,15 +75,53 @@ public class RhythmGameScreen extends Screen {
         this.lastUpdateTime = System.nanoTime();
     }
     
+    public RhythmGameScreen(String songName, int laneCount, boolean serverMode) {
+        super(Text.of(songName != null ? "Rhythm Game - " + songName + " (" + laneCount + " lanes)" + (serverMode ? " [Note Blocks]" : "") : "Rhythm Game"));
+        try {
+            this.game = new RhythmGame(songName, laneCount, serverMode);
+            this.lastUpdateTime = System.nanoTime();
+        } catch (RuntimeException e) {
+            // Если не удалось инициализировать server режим, показываем ошибку и закрываем экран
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null) {
+                client.player.sendMessage(net.minecraft.text.Text.of("§c" + e.getMessage()), false);
+                client.player.sendMessage(net.minecraft.text.Text.of("§7Добавьте больше нотных блоков с нужными инструментами и нотами"), false);
+            }
+            // Возвращаемся к предыдущему экрану
+            client.setScreen(null);
+            return;
+        }
+    }
+    
     public RhythmGameScreen(String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
         super(Text.of("Practice Mode - " + songName + " (" + laneCount + " lanes) - " + startTempo + "→" + endTempo + " TPS"));
         this.game = new RhythmGame(songName, laneCount, startTempo, endTempo, stepTempo);
         this.lastUpdateTime = System.nanoTime();
     }
+    
+    public RhythmGameScreen(String songName, int laneCount, float startTempo, float endTempo, float stepTempo, boolean serverMode) {
+        super(Text.of("Practice Mode - " + songName + " (" + laneCount + " lanes) - " + startTempo + "→" + endTempo + " TPS" + (serverMode ? " [Note Blocks]" : "")));
+        try {
+            this.game = new RhythmGame(songName, laneCount, startTempo, endTempo, stepTempo, serverMode);
+            this.lastUpdateTime = System.nanoTime();
+        } catch (RuntimeException e) {
+            // Если не удалось инициализировать server режим, показываем ошибку и закрываем экран
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null) {
+                client.player.sendMessage(net.minecraft.text.Text.of("§c" + e.getMessage()), false);
+                client.player.sendMessage(net.minecraft.text.Text.of("§7Добавьте больше нотных блоков с нужными инструментами и нотами"), false);
+            }
+            // Возвращаемся к предыдущему экрану
+            client.setScreen(null);
+            return;
+        }
+    }
 
     @Override
     protected void init() {
         super.init();
+        
+        if (game == null) return; // Защита от null если инициализация не удалась
         
         // Передаем ширину экрана в игру для правильного расчета позиций частиц
         game.setScreenWidth(this.width);
@@ -107,6 +145,8 @@ public class RhythmGameScreen extends Screen {
     }
     
     private void updateGame() {
+        if (game == null) return; // Защита от null если инициализация не удалась
+        
         long currentTime = System.nanoTime();
         float deltaTime = (currentTime - lastUpdateTime) / 1_000_000_000.0f; // Конвертируем в секунды
         lastUpdateTime = currentTime;
@@ -117,6 +157,8 @@ public class RhythmGameScreen extends Screen {
     }
     
     private void renderGameField(DrawContext context) {
+        if (game == null) return; // Защита от null если инициализация не удалась
+        
         int laneCount = game.getLaneCount();
         int startX = calculateLanesStartX(laneCount);
         
@@ -359,6 +401,8 @@ public class RhythmGameScreen extends Screen {
      * ИСПРАВЛЕНО: Рендерит тонкие серые линии зацикливания
      */
     private void renderLoopLines(DrawContext context) {
+        if (game == null) return; // Защита от null если инициализация не удалась
+        
         int laneCount = game.getLaneCount();
         int startX = calculateLanesStartX(laneCount);
         int totalWidth = laneCount * LANE_WIDTH - 5;
@@ -383,6 +427,8 @@ public class RhythmGameScreen extends Screen {
     }
     
     private void renderNotes(DrawContext context, float delta) {
+        if (game == null) return; // Защита от null если инициализация не удалась
+        
         int laneCount = game.getLaneCount();
         int startX = calculateLanesStartX(laneCount);
         
@@ -534,6 +580,8 @@ public class RhythmGameScreen extends Screen {
     }
     
     private void renderUI(DrawContext context) {
+        if (game == null) return; // Защита от null если инициализация не удалась
+        
         // Счет
         context.drawTextWithShadow(this.textRenderer, "Score: " + game.getScore(), 
                                  10, 10, 0xFFFFFFFF);
@@ -562,6 +610,13 @@ public class RhythmGameScreen extends Screen {
             yOffset += 15;
         }
         
+        // НОВОЕ: Информация о серверном режиме
+        if (game.isServerMode()) {
+            context.drawTextWithShadow(this.textRenderer, "NOTE BLOCKS MODE: ON", 
+                                     10, yOffset, 0xFFFFAA00);
+            yOffset += 15;
+        }
+        
         // Статистика
         context.drawTextWithShadow(this.textRenderer, "Perfect: " + game.getPerfectHits(), 
                                  10, yOffset, 0xFF00FF00);
@@ -571,6 +626,27 @@ public class RhythmGameScreen extends Screen {
                                  10, yOffset + 30, 0xFFFF8800);
         context.drawTextWithShadow(this.textRenderer, "Miss: " + game.getMissedHits(), 
                                  10, yOffset + 45, 0xFFFF0000);
+        
+        // Инструкции
+        String instructionText = game.getLaneCount() == 4 ? 
+            "Press X, C, M, < when notes reach the gray notes!" :
+            "Press Z, X, C, M, <, > when notes reach the gray notes!";
+        
+        if (game.isServerMode()) {
+            instructionText += " (Sounds via Note Blocks)";
+        }
+        
+        context.drawCenteredTextWithShadow(this.textRenderer, instructionText, 
+                                         this.width / 2, this.height - 45, 0xFFFFFFFF);
+        
+        // Инструкция по перезапуску цикла и авто режиму
+        context.drawCenteredTextWithShadow(this.textRenderer, 
+                                         "Press R to restart current cycle | Press A to toggle auto mode", 
+                                         this.width / 2, this.height - 30, 0xFFFFFF88);
+        
+        context.drawCenteredTextWithShadow(this.textRenderer, 
+                                         "Press ESC to exit", 
+                                         this.width / 2, this.height - 15, 0xFFAAAAAA);
     }
 
     @Override
@@ -579,6 +655,8 @@ public class RhythmGameScreen extends Screen {
             this.close();
             return true;
         }
+        
+        if (game == null) return super.keyPressed(keyCode, scanCode, modifiers); // Защита от null если инициализация не удалась
         
         // НОВОЕ: Обработка клавиши R для перезапуска цикла
         if (keyCode == GLFW.GLFW_KEY_R) {

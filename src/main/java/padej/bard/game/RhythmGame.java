@@ -34,6 +34,10 @@ public class RhythmGame {
     // НОВОЕ: Автоматический режим
     private boolean autoMode = false;
     
+    // НОВОЕ: Серверный режим (нотные блоки)
+    private boolean serverMode = false;
+    private padej.bard.noteblock.NoteBlockManager noteBlockManager;
+    
     private long gameStartTime;
     private int score = 0;
     private int combo = 0;
@@ -79,6 +83,31 @@ public class RhythmGame {
     }
     
     /**
+     * НОВОЕ: Конструктор с поддержкой серверного режима
+     */
+    public RhythmGame(String songName, int laneCount, boolean serverMode) {
+        this.gameStartTime = System.currentTimeMillis();
+        this.laneCount = Math.max(4, Math.min(6, laneCount));
+        this.serverMode = serverMode;
+        
+        if (serverMode) {
+            // Инициализируем менеджер нотных блоков
+            this.noteBlockManager = new padej.bard.noteblock.NoteBlockManager();
+            
+            // ИСПРАВЛЕНО: Используем поле this.laneCount вместо параметра laneCount
+            if (songName != null && !noteBlockManager.checkSongCompatibility(songName, this.laneCount)) {
+                throw new RuntimeException("Недостаточно подходящих нотных блоков для воспроизведения песни!");
+            }
+        }
+        
+        if (songName != null) {
+            initializePatternsFromNBS(songName);
+        } else {
+            initializePatterns();
+        }
+    }
+    
+    /**
      * НОВОЕ: Конструктор для режима практики с прогрессивным темпом
      */
     public RhythmGame(String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
@@ -91,6 +120,43 @@ public class RhythmGame {
         this.practiceEndTempo = Math.max(startTempo, endTempo);
         this.practiceStepTempo = Math.max(0.1f, stepTempo);
         this.practiceCurrentTempo = this.practiceStartTempo;
+        
+        if (songName != null) {
+            initializePatternsFromNBS(songName);
+        } else {
+            initializePatterns();
+        }
+        
+        // ИСПРАВЛЕНО: Принудительно устанавливаем темп практики после инициализации
+        if (practiceMode) {
+            songTempo = practiceCurrentTempo;
+        }
+    }
+    
+    /**
+     * НОВОЕ: Конструктор для режима практики с поддержкой серверного режима
+     */
+    public RhythmGame(String songName, int laneCount, float startTempo, float endTempo, float stepTempo, boolean serverMode) {
+        this.gameStartTime = System.currentTimeMillis();
+        this.laneCount = Math.max(4, Math.min(6, laneCount));
+        this.serverMode = serverMode;
+        
+        // Настройка режима практики
+        this.practiceMode = true;
+        this.practiceStartTempo = Math.max(1.0f, startTempo);
+        this.practiceEndTempo = Math.max(startTempo, endTempo);
+        this.practiceStepTempo = Math.max(0.1f, stepTempo);
+        this.practiceCurrentTempo = this.practiceStartTempo;
+        
+        if (serverMode) {
+            // Инициализируем менеджер нотных блоков
+            this.noteBlockManager = new padej.bard.noteblock.NoteBlockManager();
+            
+            // ИСПРАВЛЕНО: Используем поле this.laneCount вместо параметра laneCount
+            if (songName != null && !noteBlockManager.checkSongCompatibility(songName, this.laneCount)) {
+                throw new RuntimeException("Недостаточно подходящих нотных блоков для воспроизведения песни!");
+            }
+        }
         
         if (songName != null) {
             initializePatternsFromNBS(songName);
@@ -279,7 +345,7 @@ public class RhythmGame {
             
             // Воспроизводим звук
             if (note.hasNbsSound()) {
-                playNBSNoteSound(note);
+                playNoteSound(note);
             } else {
                 playDefaultNoteSound(note.getType());
             }
@@ -480,7 +546,7 @@ public class RhythmGame {
             
             // Воспроизводим звук - используем NBS информацию если доступна
             if (closestNote.hasNbsSound()) {
-                playNBSNoteSound(closestNote);
+                playNoteSound(closestNote);
             } else {
                 playDefaultNoteSound(noteType);
             }
@@ -610,6 +676,19 @@ public class RhythmGame {
         }
     }
     
+    /**
+     * Воспроизводит звук ноты (через клиент или нотные блоки в зависимости от режима)
+     */
+    private void playNoteSound(Note note) {
+        if (serverMode && noteBlockManager != null) {
+            // В серверном режиме используем нотные блоки
+            noteBlockManager.playNote(note);
+        } else {
+            // В клиентском режиме используем обычные звуки
+            playNBSNoteSound(note);
+        }
+    }
+    
     private void playNBSNoteSound(Note note) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player != null && client.world != null) {
@@ -637,21 +716,28 @@ public class RhythmGame {
     }
     
     private void playDefaultNoteSound(Note.NoteType noteType, float volume) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player != null && client.world != null) {
-            // Используем простую схему для дефолтных звуков
-            float pitch = 0.5f + (noteType.getLane() * 0.2f); // Простое распределение
-            
-            client.world.playSound(
-                client.player,
-                client.player.getX(),
-                client.player.getY(), 
-                client.player.getZ(),
-                SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(),
-                SoundCategory.MASTER,
-                volume,
-                pitch
-            );
+        if (serverMode && noteBlockManager != null) {
+            // В серверном режиме создаем временную ноту для воспроизведения через нотные блоки
+            Note tempNote = new Note(noteType, System.currentTimeMillis(), 0);
+            noteBlockManager.playNote(tempNote);
+        } else {
+            // В клиентском режиме используем обычные звуки
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null && client.world != null) {
+                // Используем простую схему для дефолтных звуков
+                float pitch = 0.5f + (noteType.getLane() * 0.2f); // Простое распределение
+                
+                client.world.playSound(
+                    client.player,
+                    client.player.getX(),
+                    client.player.getY(), 
+                    client.player.getZ(),
+                    SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(),
+                    SoundCategory.MASTER,
+                    volume,
+                    pitch
+                );
+            }
         }
     }
     
@@ -756,6 +842,13 @@ public class RhythmGame {
      */
     public boolean isAutoMode() {
         return autoMode;
+    }
+    
+    /**
+     * НОВОЕ: Проверяет, активен ли серверный режим
+     */
+    public boolean isServerMode() {
+        return serverMode;
     }
     
     /**

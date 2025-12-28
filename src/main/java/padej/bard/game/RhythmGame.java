@@ -24,6 +24,13 @@ public class RhythmGame {
     private final Map<Note.NoteType, Long> keyPressTime = new HashMap<>(); // Время нажатия клавиши
     private final long keyHighlightDuration = 150; // Длительность подсветки в миллисекундах
     
+    // НОВОЕ: Режим практики с прогрессивным темпом
+    private boolean practiceMode = false;
+    private float practiceStartTempo = 10.0f;
+    private float practiceEndTempo = 20.0f;
+    private float practiceStepTempo = 1.0f;
+    private float practiceCurrentTempo = 10.0f;
+    
     private long gameStartTime;
     private int score = 0;
     private int combo = 0;
@@ -68,6 +75,32 @@ public class RhythmGame {
         }
     }
     
+    /**
+     * НОВОЕ: Конструктор для режима практики с прогрессивным темпом
+     */
+    public RhythmGame(String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
+        this.gameStartTime = System.currentTimeMillis();
+        this.laneCount = Math.max(4, Math.min(6, laneCount));
+        
+        // Настройка режима практики
+        this.practiceMode = true;
+        this.practiceStartTempo = Math.max(1.0f, startTempo);
+        this.practiceEndTempo = Math.max(startTempo, endTempo);
+        this.practiceStepTempo = Math.max(0.1f, stepTempo);
+        this.practiceCurrentTempo = this.practiceStartTempo;
+        
+        if (songName != null) {
+            initializePatternsFromNBS(songName);
+        } else {
+            initializePatterns();
+        }
+        
+        // ИСПРАВЛЕНО: Принудительно устанавливаем темп практики после инициализации
+        if (practiceMode) {
+            songTempo = practiceCurrentTempo;
+        }
+    }
+    
     private void initializePatterns() {
         patterns.add(NotePattern.createSimplePattern());
         patterns.add(NotePattern.createComplexPattern());
@@ -81,8 +114,15 @@ public class RhythmGame {
                 nbsPatterns.addAll(nbsPatternsList);
                 usingNBSPatterns = true;
                 
-                // Получаем темп из первого паттерна
-                songTempo = nbsPatternsList.get(0).getTempo();
+                // ИСПРАВЛЕНО: В режиме практики ВСЕГДА используем темп практики
+                if (practiceMode) {
+                    // В режиме практики используем текущий темп практики
+                    songTempo = practiceCurrentTempo;
+                    System.out.println("Режим практики: установлен начальный темп " + practiceCurrentTempo + " TPS (оригинальный NBS темп: " + nbsPatternsList.get(0).getTempo() + " TPS)");
+                } else {
+                    // Обычный режим - используем оригинальный темп
+                    songTempo = nbsPatternsList.get(0).getTempo();
+                }
                 
                 // Вычисляем длительность полного цикла песни
                 calculateSongCycleDuration();
@@ -115,8 +155,15 @@ public class RhythmGame {
             maxTime = Math.max(maxTime, note.getTimeOffset());
         }
         
+        // ИСПРАВЛЕНО: В режиме практики используем темп практики для расчета длительности цикла
+        float effectiveTempo = practiceMode ? practiceCurrentTempo : songTempo;
+        
         // Добавляем время на обработку последних нот (время падения + буфер)
-        float noteProcessingTime = (600 + 50) / calculateNoteSpeed(); // высота экрана + буфер / скорость
+        // ВАЖНО: Используем эффективный темп для расчета скорости нот
+        float noteSpeed = baseNoteSpeed * (float) Math.sqrt(effectiveTempo / 10.0f);
+        noteSpeed = Math.max(0.7f, Math.min(2.0f, noteSpeed / baseNoteSpeed)) * baseNoteSpeed;
+        
+        float noteProcessingTime = (600 + 50) / noteSpeed; // высота экрана + буфер / скорость
         songCycleDuration = (long)((maxTime + noteProcessingTime) * 1000); // конвертируем в миллисекунды
     }
     
@@ -125,15 +172,27 @@ public class RhythmGame {
      * Более быстрый темп = более быстрые ноты, но с разумными ограничениями
      */
     private float calculateNoteSpeed() {
-        // ИСПРАВЛЕНО: Более консервативная формула скорости
-        // Базовая формула: скорость пропорциональна квадратному корню из темпа
-        // Это дает более плавное увеличение скорости при высоком темпе
-        float speedMultiplier = (float) Math.sqrt(songTempo / 10.0f);
+        // ИСПРАВЛЕНО: В режиме практики принудительно используем темп практики
+        float effectiveTempo = practiceMode ? practiceCurrentTempo : songTempo;
         
-        // Более строгие ограничения скорости
-        speedMultiplier = Math.max(0.7f, Math.min(2.0f, speedMultiplier));
+        float speedMultiplier;
         
-        return baseNoteSpeed * speedMultiplier;
+        if (practiceMode) {
+            // ИСПРАВЛЕНО: В режиме практики используем более чувствительную линейную формулу
+            // Это обеспечивает заметную разницу даже при небольших изменениях темпа
+            speedMultiplier = effectiveTempo / 10.0f; // Прямая пропорция
+            
+            // Очень широкие ограничения для практики, чтобы разница была заметна даже при низких темпах
+            speedMultiplier = Math.max(0.1f, Math.min(5.0f, speedMultiplier));
+        } else {
+            // Для обычного режима используем консервативную формулу
+            speedMultiplier = (float) Math.sqrt(effectiveTempo / 10.0f);
+            speedMultiplier = Math.max(0.7f, Math.min(2.0f, speedMultiplier));
+        }
+        
+        float finalSpeed = baseNoteSpeed * speedMultiplier;
+        
+        return finalSpeed;
     }
     
     public void update(float deltaTime) {
@@ -224,8 +283,34 @@ public class RhythmGame {
         currentPatternIndex = 0;
         lastPatternSpawn = currentTime - patternSpawnInterval; // Сразу разрешаем спавн
         
+        // НОВОЕ: В режиме практики увеличиваем темп после первого цикла
+        if (practiceMode && currentLoopNumber > 1) {
+            float newTempo = practiceCurrentTempo + practiceStepTempo;
+            if (newTempo <= practiceEndTempo) {
+                practiceCurrentTempo = newTempo;
+                songTempo = practiceCurrentTempo;
+                
+                // Пересчитываем длительность цикла с новым темпом
+                calculateSongCycleDuration();
+                
+                System.out.println("Режим практики: темп увеличен до " + practiceCurrentTempo + " TPS");
+            } else {
+                System.out.println("Режим практики: достигнут максимальный темп " + practiceEndTempo + " TPS");
+            }
+        }
+        
+        // ИСПРАВЛЕНО: Принудительно устанавливаем темп практики если активен режим практики
+        if (practiceMode) {
+            songTempo = practiceCurrentTempo;
+        }
+        
         // Создаем линию начала нового цикла
         spawnLoopLine(currentTime, currentLoopNumber, true);
+        
+        String cycleInfo = practiceMode ? 
+            "Начинается цикл " + currentLoopNumber + " песни (темп: " + songTempo + " TPS)" :
+            "Начинается цикл " + currentLoopNumber + " песни";
+        System.out.println(cycleInfo);
     }
     
     /**
@@ -257,13 +342,24 @@ public class RhythmGame {
         
         float noteSpeed = calculateNoteSpeed(); // Используем темп-зависимую скорость
         
+        // ИСПРАВЛЕНО: Рассчитываем коэффициент коррекции времени для постоянного визуального расстояния
+        float originalTempo = pattern.getTempo(); // Оригинальный темп NBS
+        float currentTempo = practiceMode ? practiceCurrentTempo : songTempo; // Текущий темп
+        float timeScaleFactor = originalTempo / currentTempo; // Коэффициент масштабирования времени
+        
+        if (practiceMode) {
+            System.out.println("КОРРЕКЦИЯ ВРЕМЕНИ: оригинальный темп=" + originalTempo + " TPS, текущий темп=" + currentTempo + " TPS, коэффициент=" + timeScaleFactor);
+        }
+        
         // ИСПРАВЛЕНО: Убираем дедупликацию - каждая нота из NBS важна!
         // Спавним все ноты в точном порядке из NBS файла
         int addedNoteCount = 0;
         
         for (NBSNotePattern.NBSPatternNote patternNote : pattern.getNotes()) {
-            // ВАЖНО: Используем точное время из NBS без округления
-            long exactSpawnTime = currentTime + (long)(patternNote.getTimeOffset() * 1000);
+            // ИСПРАВЛЕНО: Корректируем время спавна для постоянного визуального расстояния
+            // При медленном темпе увеличиваем задержки, при быстром - уменьшаем
+            float correctedTimeOffset = patternNote.getTimeOffset() * timeScaleFactor;
+            long exactSpawnTime = currentTime + (long)(correctedTimeOffset * 1000);
             
             Note note = new Note(patternNote.getType(), exactSpawnTime, noteSpeed,
                                patternNote.getNbsInstrument(), patternNote.getNbsKey(), patternNote.getNbsPitch());
@@ -563,7 +659,10 @@ public class RhythmGame {
     public int getMissedHits() { return missedHits; }
     public float getHitZoneY() { return hitZoneY; }
     public float getHitTolerance() { return hitTolerance; }
-    public float getSongTempo() { return songTempo; }
+    public float getSongTempo() { 
+        // ИСПРАВЛЕНО: В режиме практики возвращаем текущий темп практики
+        return practiceMode ? practiceCurrentTempo : songTempo; 
+    }
     public float getCurrentNoteSpeed() { return calculateNoteSpeed(); }
     public int getLaneCount() { return laneCount; }
     public int getCurrentLoopNumber() { return currentLoopNumber; }
@@ -585,5 +684,21 @@ public class RhythmGame {
         
         long currentTime = System.currentTimeMillis();
         return (currentTime - pressTime) < keyHighlightDuration;
+    }
+    
+    /**
+     * НОВОЕ: Проверяет, активен ли режим практики
+     */
+    public boolean isPracticeMode() {
+        return practiceMode;
+    }
+    
+    /**
+     * НОВОЕ: Получает информацию о режиме практики
+     */
+    public String getPracticeModeInfo() {
+        if (!practiceMode) return "";
+        return String.format("Practice: %.1f/%.1f TPS (step: %.1f)", 
+                           practiceCurrentTempo, practiceEndTempo, practiceStepTempo);
     }
 }

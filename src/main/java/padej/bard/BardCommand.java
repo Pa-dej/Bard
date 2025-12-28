@@ -1,6 +1,7 @@
 package padej.bard;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -49,6 +50,22 @@ public class BardCommand {
                             int laneCount = IntegerArgumentType.getInteger(context, "lanes");
                             return handleSongCommand(context, songName, laneCount);
                         })
+                        .then(ClientCommandManager.literal("practice")
+                            .then(ClientCommandManager.argument("startTempo", FloatArgumentType.floatArg(0.1f, 50.0f))
+                                .then(ClientCommandManager.argument("endTempo", FloatArgumentType.floatArg(0.1f, 50.0f))
+                                    .then(ClientCommandManager.argument("stepTempo", FloatArgumentType.floatArg(0.1f, 10.0f))
+                                        .executes(context -> {
+                                            String songName = StringArgumentType.getString(context, "song");
+                                            int laneCount = IntegerArgumentType.getInteger(context, "lanes");
+                                            float startTempo = FloatArgumentType.getFloat(context, "startTempo");
+                                            float endTempo = FloatArgumentType.getFloat(context, "endTempo");
+                                            float stepTempo = FloatArgumentType.getFloat(context, "stepTempo");
+                                            return handlePracticeCommand(context, songName, laneCount, startTempo, endTempo, stepTempo);
+                                        })
+                                    )
+                                )
+                            )
+                        )
                     )
                 )
                 .then(ClientCommandManager.literal("list")
@@ -143,6 +160,37 @@ public class BardCommand {
         NBSSongManager.refreshSong(songName);
         context.getSource().sendFeedback(Text.of("§aКэш для песни '" + songName + "' обновлен!"));
         return 1;
+    }
+
+    private static int handlePracticeCommand(CommandContext<FabricClientCommandSource> context, String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
+        // Автоматически проверяем обновления перед загрузкой
+        NBSSongManager.checkForUpdates();
+        
+        if (!NBSSongManager.songExists(songName)) {
+            context.getSource().sendFeedback(Text.of("§cПесня '" + songName + "' не найдена!"));
+            context.getSource().sendFeedback(Text.of("§7Используйте §e/bard list§7 для просмотра доступных песен"));
+            return 0;
+        }
+        
+        // Валидация параметров
+        if (startTempo > endTempo) {
+            context.getSource().sendFeedback(Text.of("§cНачальный темп не может быть больше конечного!"));
+            return 0;
+        }
+        
+        String lanesText = laneCount == 4 ? "4 дорожки (XCM<)" : "6 дорожек (ZXCM<>)";
+        context.getSource().sendFeedback(Text.of("§aЗагружается режим практики: " + songName + " (" + lanesText + ")"));
+        context.getSource().sendFeedback(Text.of("§7Темп: " + startTempo + " → " + endTempo + " TPS (шаг: " + stepTempo + ")"));
+        
+        schedulePracticeScreenOpen(songName, laneCount, startTempo, endTempo, stepTempo);
+        return 1;
+    }
+    
+    private static void schedulePracticeScreenOpen(String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
+        new TickScheduler(10, () -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            client.setScreen(new RhythmGameScreen(songName, laneCount, startTempo, endTempo, stepTempo));
+        });
     }
 
     private static void scheduleScreenOpen(String songName, int laneCount) {

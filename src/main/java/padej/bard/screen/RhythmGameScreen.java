@@ -72,6 +72,12 @@ public class RhythmGameScreen extends Screen {
         this.game = new RhythmGame(songName, laneCount);
         this.lastUpdateTime = System.nanoTime();
     }
+    
+    public RhythmGameScreen(String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
+        super(Text.of("Practice Mode - " + songName + " (" + laneCount + " lanes) - " + startTempo + "→" + endTempo + " TPS"));
+        this.game = new RhythmGame(songName, laneCount, startTempo, endTempo, stepTempo);
+        this.lastUpdateTime = System.nanoTime();
+    }
 
     @Override
     protected void init() {
@@ -470,24 +476,26 @@ public class RhythmGameScreen extends Screen {
                                      10, 25, 0xFFFFFF00);
         }
         
+        // НОВОЕ: Информация о режиме практики
+        int yOffset = 45;
+        if (game.isPracticeMode()) {
+            context.drawTextWithShadow(this.textRenderer, game.getPracticeModeInfo(), 
+                                     10, yOffset, 0xFF00FFFF);
+            yOffset += 15;
+            context.drawTextWithShadow(this.textRenderer, "Loop: " + game.getCurrentLoopNumber(), 
+                                     10, yOffset, 0xFFFFFF88);
+            yOffset += 15;
+        }
+        
         // Статистика
         context.drawTextWithShadow(this.textRenderer, "Perfect: " + game.getPerfectHits(), 
-                                 10, 45, 0xFF00FF00);
+                                 10, yOffset, 0xFF00FF00);
         context.drawTextWithShadow(this.textRenderer, "Good: " + game.getGoodHits(), 
-                                 10, 60, 0xFFFFFF00);
+                                 10, yOffset + 15, 0xFFFFFF00);
         context.drawTextWithShadow(this.textRenderer, "OK: " + game.getOkHits(), 
-                                 10, 75, 0xFFFF8800);
+                                 10, yOffset + 30, 0xFFFF8800);
         context.drawTextWithShadow(this.textRenderer, "Miss: " + game.getMissedHits(), 
-                                 10, 90, 0xFFFF0000);
-        
-        // Инструкции
-        context.drawCenteredTextWithShadow(this.textRenderer, 
-                                         "Press Z, X, C, M, <, > when notes reach the gray notes!", 
-                                         this.width / 2, this.height - 30, 0xFFFFFFFF);
-        
-        context.drawCenteredTextWithShadow(this.textRenderer, 
-                                         "Press ESC to exit", 
-                                         this.width / 2, this.height - 15, 0xFFAAAAAA);
+                                 10, yOffset + 45, 0xFFFF0000);
     }
 
     @Override

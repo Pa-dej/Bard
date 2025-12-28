@@ -4,9 +4,7 @@ import padej.bard.nbs.NBSNote;
 import padej.bard.nbs.NBSSong;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Специальный паттерн для NBS песен, который хранит оригинальную звуковую информацию
@@ -40,25 +38,28 @@ public class NBSNotePattern {
     
     /**
      * ИСПРАВЛЕНО: Создает NBS паттерн из песни БЕЗ дедупликации, сохраняя точный порядок
+     * ВАЖНО: Плотность нот всегда рассчитывается по оригинальному темпу NBS
      */
     public static NBSNotePattern fromNBSSong(NBSSong song, int startTick, int endTick, int laneCount) {
-        String patternName = song.getHeader().getSongName() + " (Part " + (startTick / 1000) + ")";
-        NBSNotePattern pattern = new NBSNotePattern(patternName, song.getHeader().getTempo());
+        String patternName = song.header().songName() + " (Part " + (startTick / 1000) + ")";
+        NBSNotePattern pattern = new NBSNotePattern(patternName, song.header().tempo());
         
-        float tempo = song.getHeader().getTempo();
+        // ИСПРАВЛЕНО: ВСЕГДА используем оригинальный темп NBS для расчета плотности нот
+        float originalTempo = song.header().tempo();
         
         // ВАЖНО: НЕ используем дедупликацию - каждая нота из NBS файла важна!
-        for (NBSNote nbsNote : song.getNotes()) {
-            if (nbsNote.getTick() >= startTick && nbsNote.getTick() < endTick) {
+        for (NBSNote nbsNote : song.notes()) {
+            if (nbsNote.tick() >= startTick && nbsNote.tick() < endTick) {
                 // Конвертируем в игровую дорожку
                 Note.NoteType gameNoteType = convertToGameNoteType(nbsNote, laneCount);
                 
-                // Точное время относительно начала паттерна
-                float exactTimeOffset = (nbsNote.getTick() - startTick) / tempo;
+                // ИСПРАВЛЕНО: Точное время ВСЕГДА рассчитывается по оригинальному темпу
+                // Это сохраняет оригинальную плотность нот независимо от темпа практики
+                float exactTimeOffset = (nbsNote.tick() - startTick) / originalTempo;
                 
                 // Добавляем каждую ноту как есть
                 pattern.addNote(gameNoteType, exactTimeOffset, 
-                              nbsNote.getInstrument(), nbsNote.getKey(), nbsNote.getPitch());
+                              nbsNote.instrument(), nbsNote.key(), nbsNote.pitch());
             }
         }
         
@@ -67,19 +68,22 @@ public class NBSNotePattern {
     
     /**
      * ИСПРАВЛЕНО: Создает упрощенный NBS паттерн БЕЗ дедупликации
+     * ВАЖНО: Плотность нот всегда рассчитывается по оригинальному темпу NBS
      */
     public static NBSNotePattern fromNBSSongSimplified(NBSSong song, int maxNotesPerSecond, int laneCount) {
-        String patternName = song.getHeader().getSongName() + " (Simplified)";
-        NBSNotePattern pattern = new NBSNotePattern(patternName, song.getHeader().getTempo());
+        String patternName = song.header().songName() + " (Simplified)";
+        NBSNotePattern pattern = new NBSNotePattern(patternName, song.header().tempo());
         
-        float tempo = song.getHeader().getTempo();
+        // ИСПРАВЛЕНО: ВСЕГДА используем оригинальный темп NBS для расчета плотности нот
+        float originalTempo = song.header().tempo();
         
         // Группируем ноты по секундам для ограничения плотности
         int currentSecond = -1;
         int notesInCurrentSecond = 0;
         
-        for (NBSNote nbsNote : song.getNotes()) {
-            int noteSecond = (int) (nbsNote.getTick() / tempo);
+        for (NBSNote nbsNote : song.notes()) {
+            // ИСПРАВЛЕНО: Используем оригинальный темп для группировки по секундам
+            int noteSecond = (int) (nbsNote.tick() / originalTempo);
             
             if (noteSecond != currentSecond) {
                 currentSecond = noteSecond;
@@ -89,11 +93,14 @@ public class NBSNotePattern {
             // Добавляем ноту только если не превышен лимит
             if (notesInCurrentSecond < maxNotesPerSecond) {
                 Note.NoteType gameNoteType = convertToGameNoteType(nbsNote, laneCount);
-                float exactTimeOffset = nbsNote.getTick() / tempo;
+                
+                // ИСПРАВЛЕНО: Время ВСЕГДА рассчитывается по оригинальному темпу
+                // Это сохраняет оригинальную плотность нот независимо от темпа практики
+                float exactTimeOffset = nbsNote.tick() / originalTempo;
                 
                 // Добавляем ноту как есть, без дедупликации
                 pattern.addNote(gameNoteType, exactTimeOffset,
-                              nbsNote.getInstrument(), nbsNote.getKey(), nbsNote.getPitch());
+                              nbsNote.instrument(), nbsNote.key(), nbsNote.pitch());
                 notesInCurrentSecond++;
             }
         }
@@ -104,7 +111,7 @@ public class NBSNotePattern {
     private static Note.NoteType convertToGameNoteType(NBSNote nbsNote, int laneCount) {
         // ИСПРАВЛЕНО: Используем более предсказуемый алгоритм распределения
         // Основываемся на клавише (key), которая определяет высоту ноты в NBS
-        int key = nbsNote.getKey();
+        int key = nbsNote.key();
         
         // Распределяем по дорожкам на основе клавиши
         int lane = key % laneCount;

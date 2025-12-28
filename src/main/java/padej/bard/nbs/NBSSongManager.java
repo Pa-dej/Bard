@@ -114,28 +114,31 @@ public class NBSSongManager {
     
     /**
      * ИСПРАВЛЕНО: Создает единый NBS паттерн с умным распределением нот по дорожкам
+     * ВАЖНО: Плотность нот всегда рассчитывается по оригинальному темпу NBS
      */
     private static NBSNotePattern createOrderedNBSPattern(NBSSong song, int laneCount) {
-        String patternName = song.getHeader().getSongName() + " (Complete)";
-        NBSNotePattern pattern = new NBSNotePattern(patternName, song.getHeader().getTempo());
+        String patternName = song.header().songName() + " (Complete)";
+        NBSNotePattern pattern = new NBSNotePattern(patternName, song.header().tempo());
         
-        float tempo = song.getHeader().getTempo();
+        // ИСПРАВЛЕНО: ВСЕГДА используем оригинальный темп NBS для расчета плотности нот
+        float originalTempo = song.header().tempo();
         
         // НОВОЕ: Система умного распределения нот по дорожкам
         SmartLaneDistributor distributor = new SmartLaneDistributor(laneCount);
         
         // ВАЖНО: Сохраняем точный порядок нот из NBS файла
         // Ноты в NBS уже отсортированы по тикам, не нарушаем этот порядок!
-        for (NBSNote nbsNote : song.getNotes()) {
-            // Конвертируем тик в секунды (точное время из NBS)
-            float exactTimeOffset = nbsNote.getTick() / tempo;
+        for (NBSNote nbsNote : song.notes()) {
+            // ИСПРАВЛЕНО: Конвертируем тик в секунды ВСЕГДА по оригинальному темпу
+            // Это сохраняет оригинальную плотность нот независимо от темпа практики
+            float exactTimeOffset = nbsNote.tick() / originalTempo;
             
             // НОВОЕ: Умное распределение по дорожкам с учетом конфликтов
             Note.NoteType gameNoteType = distributor.assignLane(nbsNote, exactTimeOffset, laneCount);
             
             // Добавляем ноту БЕЗ дедупликации - каждая нота из NBS важна!
             pattern.addNote(gameNoteType, exactTimeOffset, 
-                          nbsNote.getInstrument(), nbsNote.getKey(), nbsNote.getPitch());
+                          nbsNote.instrument(), nbsNote.key(), nbsNote.pitch());
         }
         
         return pattern;
@@ -147,7 +150,7 @@ public class NBSSongManager {
     private static Note.NoteType convertToGameNoteType(NBSNote nbsNote, int laneCount) {
         // Используем более предсказуемый алгоритм распределения
         // Основываемся на клавише (key), которая определяет высоту ноты
-        int key = nbsNote.getKey();
+        int key = nbsNote.key();
         
         // Распределяем по дорожкам на основе клавиши
         int lane = key % laneCount;
@@ -199,7 +202,7 @@ public class NBSSongManager {
          * Умно назначает дорожку для ноты, избегая конфликтов
          */
         public Note.NoteType assignLane(NBSNote nbsNote, float timeOffset, int laneCount) {
-            int key = nbsNote.getKey();
+            int key = nbsNote.key();
             String keyStr = String.valueOf(key);
             
             // Определяем предпочтительную дорожку на основе клавиши
@@ -368,13 +371,13 @@ public class NBSSongManager {
     public static String getSongInfo(String songName) {
         try {
             NBSSong song = loadSong(songName);
-            NBSHeader header = song.getHeader();
+            NBSHeader header = song.header();
             
             return String.format("§e%s§r by §b%s§r\n§7Duration: %.1fs, Notes: %d§r",
-                                header.getSongName(),
-                                header.getSongAuthor(),
+                                header.songName(),
+                                header.songAuthor(),
                                 song.getDurationInSeconds(),
-                                song.getNotes().size());
+                                song.notes().size());
         } catch (IOException e) {
             return "§cError loading song: " + e.getMessage();
         }

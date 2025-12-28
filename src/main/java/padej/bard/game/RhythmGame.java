@@ -277,14 +277,24 @@ public class RhythmGame {
      * Начинает новый цикл песни
      */
     private void startNewSongCycle(long currentTime) {
-        currentLoopNumber++;
+        startNewSongCycle(currentTime, false);
+    }
+    
+    /**
+     * Начинает новый цикл песни с возможностью перезапуска
+     */
+    private void startNewSongCycle(long currentTime, boolean isRestart) {
+        if (!isRestart) {
+            currentLoopNumber++;
+        }
+        
         songCycleActive = true;
         songCycleStartTime = currentTime;
         currentPatternIndex = 0;
         lastPatternSpawn = currentTime - patternSpawnInterval; // Сразу разрешаем спавн
         
-        // НОВОЕ: В режиме практики увеличиваем темп после первого цикла
-        if (practiceMode && currentLoopNumber > 1) {
+        // НОВОЕ: В режиме практики увеличиваем темп после первого цикла (но не при перезапуске)
+        if (practiceMode && currentLoopNumber > 1 && !isRestart) {
             float newTempo = practiceCurrentTempo + practiceStepTempo;
             if (newTempo <= practiceEndTempo) {
                 practiceCurrentTempo = newTempo;
@@ -308,8 +318,8 @@ public class RhythmGame {
         spawnLoopLine(currentTime, currentLoopNumber, true);
         
         String cycleInfo = practiceMode ? 
-            "Начинается цикл " + currentLoopNumber + " песни (темп: " + songTempo + " TPS)" :
-            "Начинается цикл " + currentLoopNumber + " песни";
+            "Начинается цикл " + currentLoopNumber + " песни (темп: " + songTempo + " TPS)" + (isRestart ? " [ПЕРЕЗАПУСК]" : "") :
+            "Начинается цикл " + currentLoopNumber + " песни" + (isRestart ? " [ПЕРЕЗАПУСК]" : "");
         System.out.println(cycleInfo);
     }
     
@@ -346,10 +356,6 @@ public class RhythmGame {
         float originalTempo = pattern.getTempo(); // Оригинальный темп NBS
         float currentTempo = practiceMode ? practiceCurrentTempo : songTempo; // Текущий темп
         float timeScaleFactor = originalTempo / currentTempo; // Коэффициент масштабирования времени
-        
-        if (practiceMode) {
-            System.out.println("КОРРЕКЦИЯ ВРЕМЕНИ: оригинальный темп=" + originalTempo + " TPS, текущий темп=" + currentTempo + " TPS, коэффициент=" + timeScaleFactor);
-        }
         
         // ИСПРАВЛЕНО: Убираем дедупликацию - каждая нота из NBS важна!
         // Спавним все ноты в точном порядке из NBS файла
@@ -700,5 +706,30 @@ public class RhythmGame {
         if (!practiceMode) return "";
         return String.format("Practice: %.1f/%.1f TPS (step: %.1f)", 
                            practiceCurrentTempo, practiceEndTempo, practiceStepTempo);
+    }
+    
+    /**
+     * НОВОЕ: Перезапускает текущий цикл, сохраняя прогресс тренировки
+     */
+    public void restartCurrentCycle() {
+        if (!usingNBSPatterns || nbsPatterns.isEmpty()) {
+            return; // Перезапуск доступен только для NBS песен
+        }
+        
+        System.out.println("Перезапуск цикла " + currentLoopNumber + " (темп: " + (practiceMode ? practiceCurrentTempo : songTempo) + " TPS)");
+        
+        // Очищаем все активные ноты и эффекты
+        notes.clear();
+        particles.clear();
+        loopLines.clear();
+        
+        // Сбрасываем состояние цикла, но НЕ сбрасываем номер цикла и темп
+        songCycleActive = false;
+        waitingForNotesToFinish = false;
+        currentPatternIndex = 0;
+        
+        // Немедленно запускаем новый цикл с текущими настройками (перезапуск)
+        long currentTime = System.currentTimeMillis();
+        startNewSongCycle(currentTime, true);
     }
 }

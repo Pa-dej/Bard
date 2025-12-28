@@ -496,12 +496,35 @@ public class RhythmGameScreen extends Screen {
                                  10, yOffset + 30, 0xFFFF8800);
         context.drawTextWithShadow(this.textRenderer, "Miss: " + game.getMissedHits(), 
                                  10, yOffset + 45, 0xFFFF0000);
+        
+        // Инструкции
+        String instructionText = game.getLaneCount() == 4 ? 
+            "Press X, C, M, < when notes reach the gray notes!" :
+            "Press Z, X, C, M, <, > when notes reach the gray notes!";
+        
+        context.drawCenteredTextWithShadow(this.textRenderer, instructionText, 
+                                         this.width / 2, this.height - 45, 0xFFFFFFFF);
+        
+        // НОВОЕ: Инструкция по перезапуску цикла
+        context.drawCenteredTextWithShadow(this.textRenderer, 
+                                         "Press R to restart current cycle", 
+                                         this.width / 2, this.height - 30, 0xFFFFFF88);
+        
+        context.drawCenteredTextWithShadow(this.textRenderer, 
+                                         "Press ESC to exit", 
+                                         this.width / 2, this.height - 15, 0xFFAAAAAA);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             this.close();
+            return true;
+        }
+        
+        // НОВОЕ: Обработка клавиши R для перезапуска цикла
+        if (keyCode == GLFW.GLFW_KEY_R) {
+            game.restartCurrentCycle();
             return true;
         }
         

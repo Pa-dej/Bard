@@ -17,6 +17,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import padej.bard.game.NBSNotePattern;
 import padej.bard.game.Note;
+import padej.bard.noteblock.rotation.RotationController;
 
 import java.util.*;
 
@@ -27,11 +28,11 @@ public class NoteBlockManager {
     private final List<NoteBlockInfo> availableNoteBlocks = new ArrayList<>();
     private final Map<Note, NoteBlockInfo> noteAssignments = new HashMap<>();
     private boolean isInitialized = false;
-    
+
     // Параметры поиска нотных блоков
     private static final int SEARCH_RADIUS = 10; // Радиус поиска нотных блоков
     private static final int MAX_REACH_DISTANCE = 5; // Максимальная дистанция для клика
-    
+
     // НОВОЕ: Система контроля пакетов для предотвращения кика с сервера
     private long last100MsSpanAt = -1L;
     private int last100MsSpanEstimatedPackets = 0;
@@ -42,24 +43,27 @@ public class NoteBlockManager {
     private long lastLookSentAt = -1L;
     private long lastSwingSentAt = -1L;
     
+    // НОВОЕ: Контроллер ротации для точного поворота к блокам
+    private final RotationController rotationController = new RotationController();
+
     public NoteBlockManager() {
         // Инициализация при создании
         initialize();
     }
-    
+
     /**
      * Инициализирует менеджер нотных блоков
      */
     public void initialize() {
         scanForNoteBlocks();
         isInitialized = true;
-        
+
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player != null) {
             client.player.sendMessage(net.minecraft.text.Text.of("§7Найдено нотных блоков: " + availableNoteBlocks.size()), false);
         }
     }
-    
+
     /**
      * НОВОЕ: Проверяет совместимость с песней перед запуском игры
      */
@@ -67,7 +71,7 @@ public class NoteBlockManager {
         CompatibilityResult result = checkSongCompatibilityDetailed(songName, laneCount);
         return result.isCompatible();
     }
-    
+
     /**
      * НОВОЕ: Проверяет совместимость с песней и возвращает детальную информацию
      */
@@ -75,7 +79,7 @@ public class NoteBlockManager {
         if (!isInitialized || availableNoteBlocks.isEmpty()) {
             return new CompatibilityResult(false, new ArrayList<>(), 0, 0, availableNoteBlocks.size());
         }
-        
+
         try {
             // Загружаем паттерны песни для анализа
             List<padej.bard.game.NBSNotePattern> patterns = padej.bard.nbs.NBSSongManager.getNBSSongPatterns(songName, laneCount);
@@ -83,22 +87,22 @@ public class NoteBlockManager {
                 System.out.println("Не удалось загрузить паттерны песни для проверки совместимости");
                 return new CompatibilityResult(false, new ArrayList<>(), 0, 0, availableNoteBlocks.size());
             }
-            
+
             // Анализируем все уникальные ноты в песне
             Set<String> requiredNoteTypes = new HashSet<>();
             Set<String> availableNoteTypes = new HashSet<>();
-            
+
             // Собираем все уникальные комбинации инструмент+нота из песни
             NBSNotePattern pattern = patterns.get(0);
             for (NBSNotePattern.NBSPatternNote note : pattern.getNotes()) {
                 int convertedNote = convertNBSKeyToNoteBlock(note.getNbsKey());
                 String noteKey = note.getNbsInstrument() + "_" + convertedNote;
                 requiredNoteTypes.add(noteKey);
-                
+
                 // ВРЕМЕННАЯ ОТЛАДКА: Проверяем новую конвертацию
                 System.out.println("НОВАЯ конвертация - NBS ключ " + note.getNbsKey() + " -> нота " + convertedNote);
             }
-            
+
             // Собираем все доступные комбинации инструмент+нота из блоков
             for (NoteBlockInfo block : availableNoteBlocks) {
                 // Для каждого блока проверяем какие NBS инструменты он может воспроизводить
@@ -109,11 +113,11 @@ public class NoteBlockManager {
                     }
                 }
             }
-            
+
             // Проверяем покрытие
             Set<String> missingNotes = new HashSet<>(requiredNoteTypes);
             missingNotes.removeAll(availableNoteTypes);
-            
+
             // Создаем список недостающих нот с понятными названиями
             List<CompatibilityResult.MissingNoteInfo> missingNotesList = new ArrayList<>();
             for (String missing : missingNotes) {
@@ -123,25 +127,25 @@ public class NoteBlockManager {
                 String instrumentName = getNBSInstrumentName(instrument);
                 missingNotesList.add(new CompatibilityResult.MissingNoteInfo(instrument, note, instrumentName));
             }
-            
+
             boolean compatible = missingNotes.isEmpty();
-            
+
             if (!compatible) {
                 System.out.println("Отсутствующие ноты:");
                 for (CompatibilityResult.MissingNoteInfo missingNote : missingNotesList) {
                     System.out.println("  - " + missingNote);
                 }
             }
-            
-            return new CompatibilityResult(compatible, missingNotesList, 
-                                         requiredNoteTypes.size(), availableNoteTypes.size(), 
-                                         availableNoteBlocks.size());
-            
+
+            return new CompatibilityResult(compatible, missingNotesList,
+                    requiredNoteTypes.size(), availableNoteTypes.size(),
+                    availableNoteBlocks.size());
+
         } catch (Exception e) {
             return new CompatibilityResult(false, new ArrayList<>(), 0, 0, availableNoteBlocks.size());
         }
     }
-    
+
     /**
      * Сканирует область вокруг игрока в поисках нотных блоков
      */
@@ -149,19 +153,19 @@ public class NoteBlockManager {
         MinecraftClient client = MinecraftClient.getInstance();
         ClientWorld world = client.world;
         ClientPlayerEntity player = client.player;
-        
+
         if (world == null || player == null) return;
-        
+
         BlockPos playerPos = player.getBlockPos();
         availableNoteBlocks.clear();
-        
+
         // Сканируем область вокруг игрока
         for (int x = -SEARCH_RADIUS; x <= SEARCH_RADIUS; x++) {
             for (int y = -SEARCH_RADIUS; y <= SEARCH_RADIUS; y++) {
                 for (int z = -SEARCH_RADIUS; z <= SEARCH_RADIUS; z++) {
                     BlockPos pos = playerPos.add(x, y, z);
                     BlockState state = world.getBlockState(pos);
-                    
+
                     if (state.getBlock() == Blocks.NOTE_BLOCK) {
                         // Проверяем, можем ли мы достать до блока
                         double distance = player.getPos().distanceTo(Vec3d.ofCenter(pos));
@@ -175,10 +179,10 @@ public class NoteBlockManager {
                 }
             }
         }
-        
+
         System.out.println("Найдено доступных нотных блоков: " + availableNoteBlocks.size());
     }
-    
+
     /**
      * Анализирует нотный блок и возвращает информацию о нем
      */
@@ -186,27 +190,27 @@ public class NoteBlockManager {
         try {
             // Получаем ноту блока (0-24)
             int note = state.get(NoteBlock.NOTE);
-            
+
             // Определяем инструмент на основе блока под нотным блоком
             BlockPos belowPos = pos.down();
             BlockState belowState = world.getBlockState(belowPos);
-            
+
             // Используем простую логику определения инструмента по блоку
             NoteBlockInstrument instrument = getInstrumentFromBlock(belowState);
-            
+
             return new NoteBlockInfo(pos, note, instrument);
         } catch (Exception e) {
             System.err.println("Ошибка анализа нотного блока в " + pos + ": " + e.getMessage());
             return null;
         }
     }
-    
+
     /**
      * Определяет инструмент нотного блока на основе блока под ним
      */
     private NoteBlockInstrument getInstrumentFromBlock(BlockState belowState) {
         String blockName = belowState.getBlock().toString().toLowerCase();
-        
+
         if (blockName.contains("wood") || blockName.contains("log") || blockName.contains("plank")) {
             return NoteBlockInstrument.BASS;
         } else if (blockName.contains("stone") || blockName.contains("cobblestone")) {
@@ -241,52 +245,80 @@ public class NoteBlockManager {
             return NoteBlockInstrument.HARP; // По умолчанию
         }
     }
-    
+
     /**
      * Воспроизводит ноту через нотный блок
      */
     public void playNote(Note note) {
         if (!isInitialized) return;
-        
+
         // Обновляем счетчики пакетов
         updatePacketCounters();
-        
+
         // Находим подходящий нотный блок для этой ноты
         NoteBlockInfo blockInfo = findBestMatchingBlock(note);
         if (blockInfo == null) {
             // Если нет подходящего блока, выводим предупреждение и не играем
-            System.out.println("Предупреждение: Не найден подходящий нотный блок для ноты " + note.getType() + 
-                             (note.hasNbsSound() ? " (инструмент: " + note.getNbsInstrument() + ", ключ: " + note.getNbsKey() + ")" : ""));
+            System.out.println("Предупреждение: Не найден подходящий нотный блок для ноты " + note.getType() +
+                    (note.hasNbsSound() ? " (инструмент: " + note.getNbsInstrument() + ", ключ: " + note.getNbsKey() + ")" : ""));
             return;
         }
-        
+
         MinecraftClient client = MinecraftClient.getInstance();
         ClientPlayerEntity player = client.player;
-        
+
         if (player == null || client.getNetworkHandler() == null) return;
-        
+
         // Проверяем, можем ли мы достать до блока
-        if (!canInteractWith(player, blockInfo.getPos())) {
+        if (!rotationController.canRotateToBlock(player, blockInfo.getPos())) {
             System.out.println("Предупреждение: Нотный блок " + blockInfo.getPos() + " слишком далеко");
             return;
         }
+
+        // Поворачиваем игрока к нотному блоку (улучшенная система ротации)
+        System.out.println("DEBUG: Attempting rotation to block " + blockInfo.getPos());
         
-        // Поворачиваем игрока к нотному блоку (с контролем частоты)
-        turnPlayerToBlockImproved(client, player, blockInfo.getPos());
+        // НОВОЕ: Сначала пробуем прямую ротацию
+        boolean directRotationSuccess = rotationController.rotateToBlockDirect(player, blockInfo.getPos());
+        System.out.println("DEBUG: Direct rotation success: " + directRotationSuccess);
         
+        // Проверяем результат прямой ротации
+        if (directRotationSuccess) {
+            try { Thread.sleep(10); } catch (InterruptedException ignored) {}
+            boolean isLookingAtBlock = rotationController.isLookingAtBlock(player, blockInfo.getPos(), 15.0f);
+            System.out.println("DEBUG: Is looking at block after direct rotation: " + isLookingAtBlock);
+            
+            if (isLookingAtBlock) {
+                System.out.println("DEBUG: Direct rotation successful, skipping packet-based rotation");
+            } else {
+                System.out.println("DEBUG: Direct rotation failed, trying packet-based rotation");
+                boolean rotationSuccess = rotationController.rotateToBlock(client, player, blockInfo.getPos());
+                System.out.println("DEBUG: Packet rotation success: " + rotationSuccess);
+            }
+        }
+        
+        // Убираем старые методы для упрощения отладки
+        // if (!rotationSuccess) {
+        //     System.out.println("DEBUG: Using fallback rotation method");
+        //     turnPlayerToBlockImproved(client, player, blockInfo.getPos());
+        // }
+        // 
+        // System.out.println("DEBUG: Also trying old rotation method for comparison");
+        // turnPlayerToBlock(player, blockInfo.getPos());
+
         // Кликаем по нотному блоку (улучшенный метод)
         clickNoteBlockImproved(client, blockInfo.getPos());
-        
+
         System.out.println("Играем ноту через блок: " + blockInfo + " для ноты " + note.getType());
     }
-    
+
     /**
      * Находит наиболее подходящий нотный блок для ноты
      */
     private NoteBlockInfo findBestMatchingBlock(Note note) {
         NoteBlockInfo bestMatch = null;
         int bestScore = -1;
-        
+
         for (NoteBlockInfo blockInfo : availableNoteBlocks) {
             int score = calculateMatchScore(note, blockInfo);
             if (score > bestScore) {
@@ -294,18 +326,18 @@ public class NoteBlockManager {
                 bestMatch = blockInfo;
             }
         }
-        
+
         // ИСПРАВЛЕНО: Возвращаем блок только если он действительно хорошо подходит (score >= 75)
         // Это означает что должно быть хорошее соответствие инструмента И ноты
         return bestScore >= 75 ? bestMatch : null;
     }
-    
+
     /**
      * Вычисляет оценку соответствия ноты и нотного блока
      */
     private int calculateMatchScore(Note note, NoteBlockInfo blockInfo) {
         int score = 0;
-        
+
         // Проверяем соответствие инструмента (если у ноты есть NBS информация)
         if (note.hasNbsSound()) {
             if (isInstrumentMatch(note.getNbsInstrument(), blockInfo.getInstrument())) {
@@ -313,7 +345,7 @@ public class NoteBlockManager {
             } else {
                 score -= 50; // Штраф за несоответствие инструмента
             }
-            
+
             // Проверяем соответствие ноты
             int expectedNote = convertNBSKeyToNoteBlock(note.getNbsKey());
             if (expectedNote == blockInfo.getNote()) {
@@ -323,18 +355,18 @@ public class NoteBlockManager {
                 int noteDifference = Math.abs(expectedNote - blockInfo.getNote());
                 score -= noteDifference * 10; // Увеличенный штраф
             }
-            
-            System.out.println("Оценка блока " + blockInfo + " для NBS ноты (инструмент: " + note.getNbsInstrument() + 
-                             ", ключ: " + note.getNbsKey() + " -> " + expectedNote + "): " + score);
+
+            System.out.println("Оценка блока " + blockInfo + " для NBS ноты (инструмент: " + note.getNbsInstrument() +
+                    ", ключ: " + note.getNbsKey() + " -> " + expectedNote + "): " + score);
         } else {
             // Для нот без NBS информации используем минимальную оценку
             score += 25;
             System.out.println("Оценка блока " + blockInfo + " для обычной ноты " + note.getType() + ": " + score);
         }
-        
+
         return Math.max(0, score);
     }
-    
+
     /**
      * Получает понятное название NBS инструмента
      */
@@ -359,7 +391,7 @@ public class NoteBlockManager {
             default -> "Неизвестный инструмент " + instrument;
         };
     }
-    
+
     /**
      * Проверяет соответствие NBS инструмента и инструмента нотного блока
      */
@@ -384,7 +416,7 @@ public class NoteBlockManager {
             default -> blockInstrument == NoteBlockInstrument.HARP; // По умолчанию арфа
         };
     }
-    
+
     /**
      * Конвертирует NBS ключ в ноту нотного блока
      */
@@ -395,13 +427,13 @@ public class NoteBlockManager {
         int adjustedKey = nbsKey - 33; // Приводим к базе, где 33 становится 0
         return Math.max(0, Math.min(24, adjustedKey)); // Ограничиваем диапазоном 0-24
     }
-    
+
     /**
      * НОВОЕ: Обновляет счетчики пакетов для контроля частоты отправки
      */
     private void updatePacketCounters() {
         long now = System.currentTimeMillis();
-        
+
         if (last100MsSpanAt != -1L && now - last100MsSpanAt >= 100) {
             last100MsSpanEstimatedPackets = 0;
             last100MsSpanAt = now;
@@ -410,7 +442,7 @@ public class NoteBlockManager {
             last100MsSpanEstimatedPackets = 0;
         }
     }
-    
+
     /**
      * НОВОЕ: Проверяет, можем ли мы взаимодействовать с блоком (учитывает версию сервера)
      */
@@ -419,75 +451,93 @@ public class NoteBlockManager {
         // Используем консервативную проверку для совместимости со всеми версиями
         return eyePos.squaredDistanceTo(blockPos.toCenterPos()) <= 6.0 * 6.0;
     }
-    
+
     /**
      * НОВОЕ: Улучшенный поворот игрока к нотному блоку через пакеты
      */
     private void turnPlayerToBlockImproved(MinecraftClient client, ClientPlayerEntity player, BlockPos blockPos) {
         long now = System.currentTimeMillis();
-        
+
+        System.out.println("DEBUG: Fallback rotation - checking cooldown");
         // Ограничиваем частоту поворотов головы (не чаще чем раз в 50мс)
         if (lastLookSentAt != -1L && now - lastLookSentAt < 50) {
+            System.out.println("DEBUG: Fallback rotation skipped - cooldown active");
             return;
         }
-        
+
         // Проверяем лимиты пакетов
-        if (last100MsSpanEstimatedPackets >= last100MsReducePacketsAfter || 
-            (reducePacketsUntil != -1L && reducePacketsUntil >= now)) {
+        if (last100MsSpanEstimatedPackets >= last100MsReducePacketsAfter ||
+                (reducePacketsUntil != -1L && reducePacketsUntil >= now)) {
             if (last100MsSpanEstimatedPackets >= last100MsReducePacketsAfter) {
                 reducePacketsUntil = Math.max(reducePacketsUntil, now + 500);
             }
+            System.out.println("DEBUG: Fallback rotation skipped - packet limit exceeded");
             return;
         }
-        
+
         Vec3d playerPos = player.getEyePos();
-        Vec3d blockCenter = Vec3d.ofCenter(blockPos, 0.5);
+        // ИСПРАВЛЕНО: Используем центр блока без дополнительного смещения
+        Vec3d blockCenter = Vec3d.ofCenter(blockPos);
         Vec3d unit = blockCenter.subtract(playerPos).normalize();
-        
+
+        System.out.println("DEBUG: Fallback - Player eye pos: " + playerPos);
+        System.out.println("DEBUG: Fallback - Block center: " + blockCenter);
+        System.out.println("DEBUG: Fallback - Direction vector: " + unit);
+
         // Вычисляем yaw и pitch как в Disc Jockey
         float yaw = MathHelper.wrapDegrees((float) (MathHelper.atan2(unit.z, unit.x) * 57.2957763671875) - 90.0f);
-        float pitch = MathHelper.wrapDegrees((float) (-(MathHelper.atan2(unit.y, Math.sqrt(unit.x * unit.x + unit.z * unit.z)) * 57.2957763671875)));
-        
+        // ИСПРАВЛЕНО: Улучшенное вычисление pitch
+        double horizontalDistance = Math.sqrt(unit.x * unit.x + unit.z * unit.z);
+        float pitch = MathHelper.wrapDegrees((float) (-(MathHelper.atan2(unit.y, horizontalDistance) * 57.2957763671875)));
+
+        System.out.println("DEBUG: Fallback rotation - sending packet yaw: " + yaw + ", pitch: " + pitch);
+        System.out.println("DEBUG: Fallback - Horizontal distance: " + horizontalDistance);
         // Отправляем пакет поворота головы
-        client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(yaw, pitch, true, false));
-        
+        try {
+            client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(yaw, pitch, true, false));
+            System.out.println("DEBUG: Fallback rotation packet sent successfully");
+        } catch (Exception e) {
+            System.err.println("DEBUG: Fallback rotation packet failed: " + e.getMessage());
+            e.printStackTrace();
+        }
+
         last100MsSpanEstimatedPackets++;
         lastLookSentAt = now;
     }
-    
+
     /**
      * НОВОЕ: Улучшенный клик по нотному блоку через пакеты
      */
     private void clickNoteBlockImproved(MinecraftClient client, BlockPos pos) {
         long now = System.currentTimeMillis();
-        
+
         // Проверяем лимиты пакетов
-        if (last100MsSpanEstimatedPackets >= last100MsStopPacketsAfter || 
-            (stopPacketsUntil != -1L && stopPacketsUntil >= now)) {
+        if (last100MsSpanEstimatedPackets >= last100MsStopPacketsAfter ||
+                (stopPacketsUntil != -1L && stopPacketsUntil >= now)) {
             if (last100MsSpanEstimatedPackets >= last100MsStopPacketsAfter) {
                 stopPacketsUntil = Math.max(stopPacketsUntil, now + 250);
                 reducePacketsUntil = Math.max(reducePacketsUntil, now + 10000);
             }
             return;
         }
-        
+
         // Отправляем пакеты атаки блока (как в Disc Jockey)
         client.player.networkHandler.sendPacket(new PlayerActionC2SPacket(PlayerActionC2SPacket.Action.START_DESTROY_BLOCK, pos, Direction.UP, 0));
         last100MsSpanEstimatedPackets++;
-        
+
         // Проверяем лимиты перед отправкой второго пакета
-        if (last100MsSpanEstimatedPackets < last100MsReducePacketsAfter && 
-            (reducePacketsUntil == -1L || reducePacketsUntil < now)) {
+        if (last100MsSpanEstimatedPackets < last100MsReducePacketsAfter &&
+                (reducePacketsUntil == -1L || reducePacketsUntil < now)) {
             client.player.networkHandler.sendPacket(new PlayerActionC2SPacket(PlayerActionC2SPacket.Action.ABORT_DESTROY_BLOCK, pos, Direction.UP, 0));
             last100MsSpanEstimatedPackets++;
         } else if (last100MsSpanEstimatedPackets >= last100MsReducePacketsAfter) {
             reducePacketsUntil = Math.max(reducePacketsUntil, now + 500);
         }
-        
+
         // Анимация взмаха рукой (с контролем частоты)
-        if ((lastSwingSentAt == -1L || now - lastSwingSentAt >= 50) && 
-            last100MsSpanEstimatedPackets < last100MsReducePacketsAfter && 
-            (reducePacketsUntil == -1L || reducePacketsUntil < now)) {
+        if ((lastSwingSentAt == -1L || now - lastSwingSentAt >= 50) &&
+                last100MsSpanEstimatedPackets < last100MsReducePacketsAfter &&
+                (reducePacketsUntil == -1L || reducePacketsUntil < now)) {
             client.executeSync(() -> client.player.swingHand(Hand.MAIN_HAND));
             lastSwingSentAt = now;
             last100MsSpanEstimatedPackets++;
@@ -495,57 +545,60 @@ public class NoteBlockManager {
             reducePacketsUntil = Math.max(reducePacketsUntil, now + 500);
         }
     }
-    
+
     /**
      * Поворачивает игрока к нотному блоку (старый метод, оставлен для совместимости)
      */
     private void turnPlayerToBlock(ClientPlayerEntity player, BlockPos blockPos) {
+        System.out.println("DEBUG: Old rotation method - calculating angles");
         Vec3d playerPos = player.getPos();
         Vec3d blockCenter = Vec3d.ofCenter(blockPos);
-        
+
         Vec3d direction = blockCenter.subtract(playerPos).normalize();
-        
+
         // Вычисляем yaw и pitch
         float yaw = (float) (Math.atan2(direction.z, direction.x) * 180.0 / Math.PI) - 90.0f;
         float pitch = (float) (-Math.asin(direction.y) * 180.0 / Math.PI);
-        
+
+        System.out.println("DEBUG: Old rotation method - setting yaw: " + yaw + ", pitch: " + pitch);
         // Плавно поворачиваем игрока
         player.setYaw(yaw);
         player.setPitch(pitch);
+        System.out.println("DEBUG: Old rotation method - player rotation set");
     }
-    
+
     /**
      * Кликает по нотному блоку левой кнопкой мыши (старый метод, оставлен для совместимости)
      */
     private void clickNoteBlock(MinecraftClient client, BlockPos pos) {
         if (client.interactionManager == null) return;
-        
+
         // Создаем BlockHitResult для клика
         BlockHitResult hitResult = new BlockHitResult(
-            Vec3d.ofCenter(pos),
-            Direction.UP,
-            pos,
-            false
+                Vec3d.ofCenter(pos),
+                Direction.UP,
+                pos,
+                false
         );
-        
+
         // Кликаем ЛЕВОЙ кнопкой мыши по блоку (для воспроизведения звука)
         client.interactionManager.attackBlock(pos, Direction.UP);
     }
-    
+
     /**
      * Проверяет, инициализирован ли менеджер
      */
     public boolean isInitialized() {
         return isInitialized;
     }
-    
+
     /**
      * Получает количество доступных нотных блоков
      */
     public int getAvailableBlockCount() {
         return availableNoteBlocks.size();
     }
-    
+
     /**
      * Информация о нотном блоке в мире
      */
@@ -553,17 +606,25 @@ public class NoteBlockManager {
         private final BlockPos pos;
         private final int note; // 0-24
         private final NoteBlockInstrument instrument;
-        
+
         public NoteBlockInfo(BlockPos pos, int note, NoteBlockInstrument instrument) {
             this.pos = pos;
             this.note = note;
             this.instrument = instrument;
         }
-        
-        public BlockPos getPos() { return pos; }
-        public int getNote() { return note; }
-        public NoteBlockInstrument getInstrument() { return instrument; }
-        
+
+        public BlockPos getPos() {
+            return pos;
+        }
+
+        public int getNote() {
+            return note;
+        }
+
+        public NoteBlockInstrument getInstrument() {
+            return instrument;
+        }
+
         @Override
         public String toString() {
             return String.format("NoteBlock[%s, note=%d, instrument=%s]", pos, note, instrument);

@@ -19,6 +19,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import padej.bard.game.NBSNotePattern;
 import padej.bard.nbs.NBSSongManager;
+import padej.bard.noteblock.rotation.RotationController;
 
 import java.util.*;
 
@@ -62,6 +63,9 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
     private long stopPacketsUntil = -1L;
     private long lastLookSentAt = -1L;
     private long lastSwingSentAt = -1L;
+    
+    // НОВОЕ: Контроллер ротации для точного поворота к блокам
+    private final RotationController rotationController = new RotationController();
     
     private NoteBlockPlayer() {
         ClientTickEvents.END_CLIENT_TICK.register(this);
@@ -457,13 +461,24 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
         updatePacketCounters();
         
         // Проверяем, можем ли мы достать до блока
-        if (!canInteractWith(player, blockInfo.getPos())) {
+        if (!rotationController.canRotateToBlock(player, blockInfo.getPos())) {
             System.out.println("Предупреждение: Нотный блок " + blockInfo.getPos() + " слишком далеко");
             return;
         }
         
-        // Поворачиваем игрока к нотному блоку (улучшенный метод)
-        turnPlayerToBlockImproved(client, player, blockInfo.getPos());
+        // Поворачиваем игрока к нотному блоку (улучшенная система ротации)
+        System.out.println("DEBUG: Attempting rotation to block " + blockInfo.getPos());
+        boolean rotationSuccess = rotationController.rotateToBlock(client, player, blockInfo.getPos());
+        System.out.println("DEBUG: Rotation success: " + rotationSuccess);
+        if (!rotationSuccess) {
+            // Если не удалось повернуться (лимиты пакетов), используем fallback
+            System.out.println("DEBUG: Using fallback rotation method");
+            turnPlayerToBlockImproved(client, player, blockInfo.getPos());
+        }
+        
+        // ВРЕМЕННО: Также пробуем старый метод для сравнения
+        System.out.println("DEBUG: Also trying old rotation method for comparison");
+        turnPlayerToBlock(player, blockInfo.getPos());
         
         // Кликаем по нотному блоку (улучшенный метод)
         clickNoteBlockImproved(client, blockInfo.getPos());
@@ -498,8 +513,10 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
     private void turnPlayerToBlockImproved(MinecraftClient client, ClientPlayerEntity player, BlockPos blockPos) {
         long now = System.currentTimeMillis();
         
+        System.out.println("DEBUG: Fallback rotation (Player) - checking cooldown");
         // Ограничиваем частоту поворотов головы
         if (lastLookSentAt != -1L && now - lastLookSentAt < 50) {
+            System.out.println("DEBUG: Fallback rotation (Player) skipped - cooldown active");
             return;
         }
         
@@ -509,17 +526,33 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
             if (last100MsSpanEstimatedPackets >= last100MsReducePacketsAfter) {
                 reducePacketsUntil = Math.max(reducePacketsUntil, now + 500);
             }
+            System.out.println("DEBUG: Fallback rotation (Player) skipped - packet limit exceeded");
             return;
         }
         
         Vec3d playerPos = player.getEyePos();
-        Vec3d blockCenter = Vec3d.ofCenter(blockPos, 0.5);
+        // ИСПРАВЛЕНО: Используем центр блока без дополнительного смещения
+        Vec3d blockCenter = Vec3d.ofCenter(blockPos);
         Vec3d unit = blockCenter.subtract(playerPos).normalize();
         
-        float yaw = MathHelper.wrapDegrees((float) (MathHelper.atan2(unit.z, unit.x) * 57.2957763671875) - 90.0f);
-        float pitch = MathHelper.wrapDegrees((float) (-(MathHelper.atan2(unit.y, Math.sqrt(unit.x * unit.x + unit.z * unit.z)) * 57.2957763671875)));
+        System.out.println("DEBUG: Fallback (Player) - Player eye pos: " + playerPos);
+        System.out.println("DEBUG: Fallback (Player) - Block center: " + blockCenter);
+        System.out.println("DEBUG: Fallback (Player) - Direction vector: " + unit);
         
-        client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(yaw, pitch, true, false));
+        float yaw = MathHelper.wrapDegrees((float) (MathHelper.atan2(unit.z, unit.x) * 57.2957763671875) - 90.0f);
+        // ИСПРАВЛЕНО: Улучшенное вычисление pitch
+        double horizontalDistance = Math.sqrt(unit.x * unit.x + unit.z * unit.z);
+        float pitch = MathHelper.wrapDegrees((float) (-(MathHelper.atan2(unit.y, horizontalDistance) * 57.2957763671875)));
+        
+        System.out.println("DEBUG: Fallback rotation (Player) - sending packet yaw: " + yaw + ", pitch: " + pitch);
+        System.out.println("DEBUG: Fallback (Player) - Horizontal distance: " + horizontalDistance);
+        try {
+            client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(yaw, pitch, true, false));
+            System.out.println("DEBUG: Fallback rotation (Player) packet sent successfully");
+        } catch (Exception e) {
+            System.err.println("DEBUG: Fallback rotation (Player) packet failed: " + e.getMessage());
+            e.printStackTrace();
+        }
         
         last100MsSpanEstimatedPackets++;
         lastLookSentAt = now;
@@ -604,6 +637,9 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
         currentCycle = 0;
         cycleStartTime = 0;
         cycleDuration = 0;
+        
+        // Сбрасываем состояние контроллера ротации
+        rotationController.reset();
     }
     
     /**

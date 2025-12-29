@@ -233,7 +233,7 @@ public class NoteBlockManager {
         if (directRotationSuccess) {
             try { Thread.sleep(10); } catch (InterruptedException ignored) {}
             boolean isLookingAtBlock = rotationController.isLookingAtBlock(player, blockInfo.getPos(), 15.0f);
-            
+
             if (!isLookingAtBlock) {
                 rotationController.rotateToBlock(client, player, blockInfo.getPos());
             }
@@ -242,7 +242,7 @@ public class NoteBlockManager {
         NoteBlockUtils.clickNoteBlockImproved(client, blockInfo.getPos());
     }
 
-    private NoteBlockInfo findBestMatchingBlock(Note note) {
+    public NoteBlockInfo findBestMatchingBlock(Note note) {
         NoteBlockInfo bestMatch = null;
         int bestScore = -1;
 
@@ -369,7 +369,96 @@ public class NoteBlockManager {
         return availableNoteBlocks.size();
     }
 
-    private static class NoteBlockInfo {
+    // Add method to set up continuous rotation for the entire song
+    public void setupContinuousRotationForSong(String songName, int laneCount) {
+        if (!isInitialized || availableNoteBlocks.isEmpty()) {
+            return;
+        }
+
+        try {
+            List<padej.bard.game.NBSNotePattern> patterns = padej.bard.nbs.NBSSongManager.getNBSSongPatterns(songName, laneCount);
+            if (patterns.isEmpty()) {
+                BardLogger.warn("Не удалось загрузить паттерны песни для настройки непрерывного вращения");
+                return;
+            }
+
+            MinecraftClient client = MinecraftClient.getInstance();
+            ClientPlayerEntity player = client.player;
+            if (player == null) {
+                return;
+            }
+
+            // Collect all notes with their timing and find corresponding blocks
+            List<RotationController.NoteBlockTiming> noteTimings = new ArrayList<>();
+            NBSNotePattern pattern = patterns.get(0);
+
+            for (NBSNotePattern.NBSPatternNote patternNote : pattern.getNotes()) {
+                Note mockNote = new Note(getNoteTypeForLaneIndex(0, laneCount), 0, 0,
+                    patternNote.getNbsInstrument(), patternNote.getNbsKey(), patternNote.getNbsPitch());
+
+                NoteBlockInfo blockInfo = findBestMatchingBlock(mockNote);
+                if (blockInfo != null) {
+                    noteTimings.add(new RotationController.NoteBlockTiming(blockInfo.getPos(), patternNote.getTimeOffset()));
+                }
+            }
+
+            // Set up the continuous rotation with the song's tempo
+            float songTempo = pattern.getTempo(); // Get the tempo from the pattern
+            rotationController.setupContinuousRotation(player, noteTimings, songTempo);
+        } catch (Exception e) {
+            BardLogger.error("Ошибка настройки непрерывного вращения: " + e.getMessage());
+        }
+    }
+
+    // Add method to update continuous rotation
+    public void updateContinuousRotation() {
+        rotationController.updateContinuousRotation();
+    }
+
+    // Add method to update continuous rotation with absolute time
+    public void updateContinuousRotationWithTime(float absoluteGameTime) {
+        rotationController.updateContinuousRotation(absoluteGameTime);
+    }
+
+    // Add method to update continuous rotation with proper synchronization
+    public void updateContinuousRotationWithSync(float absoluteGameTime) {
+        rotationController.updateContinuousRotationForCyclic(absoluteGameTime);
+    }
+
+    // Add method to update continuous rotation for cyclic gameplay
+    public void updateContinuousRotationForCyclic(float absoluteGameTime) {
+        rotationController.updateContinuousRotationForCyclic(absoluteGameTime);
+    }
+
+    // Add method to update continuous rotation synchronized with gameplay timing
+    public void updateContinuousRotationForGameplay(float absoluteGameTime, float noteFallTime) {
+        rotationController.updateContinuousRotationForGameplay(absoluteGameTime, noteFallTime);
+    }
+
+    // Helper method to get note type for lane index
+    private Note.NoteType getNoteTypeForLaneIndex(int laneIndex, int laneCount) {
+        if (laneCount == 4) {
+            return switch (laneIndex) {
+                case 0 -> Note.NoteType.X;
+                case 1 -> Note.NoteType.C;
+                case 2 -> Note.NoteType.M;
+                case 3 -> Note.NoteType.COMMA;
+                default -> Note.NoteType.X;
+            };
+        } else {
+            return switch (laneIndex) {
+                case 0 -> Note.NoteType.Z;
+                case 1 -> Note.NoteType.X;
+                case 2 -> Note.NoteType.C;
+                case 3 -> Note.NoteType.M;
+                case 4 -> Note.NoteType.COMMA;
+                case 5 -> Note.NoteType.PERIOD;
+                default -> Note.NoteType.Z;
+            };
+        }
+    }
+
+    public static class NoteBlockInfo {
         private final BlockPos pos;
         private final int note;
         private final NoteBlockInstrument instrument;

@@ -128,6 +128,10 @@ public class RhythmGameScreen extends Screen {
         super.render(context, mouseX, mouseY, delta);
 
         updateGame();
+
+        // Apply continuous rotation to the player if in server mode
+        applyContinuousRotation();
+
         renderGameField(context);
         renderLoopLines(context);
         renderNotes(context, delta);
@@ -544,13 +548,50 @@ public class RhythmGameScreen extends Screen {
                                          this.width / 2, this.height - 15, 0xFFAAAAAA);
     }
 
+    private void applyContinuousRotation() {
+        if (game == null || !game.isServerMode()) {
+            return;
+        }
+
+        // Get the note block manager from the game
+        Object noteBlockManagerObj = game.getNoteBlockManager();
+        if (noteBlockManagerObj instanceof padej.bard.noteblock.NoteBlockManager) {
+            padej.bard.noteblock.NoteBlockManager noteBlockManager =
+                (padej.bard.noteblock.NoteBlockManager) noteBlockManagerObj;
+
+            // Get the rotation controller from the note block manager
+            try {
+                java.lang.reflect.Field rotationControllerField =
+                    padej.bard.noteblock.NoteBlockManager.class.getDeclaredField("rotationController");
+                rotationControllerField.setAccessible(true);
+                padej.bard.noteblock.rotation.RotationController rotationController =
+                    (padej.bard.noteblock.rotation.RotationController) rotationControllerField.get(noteBlockManager);
+
+                if (rotationController != null && rotationController.isContinuousRotationActive()) {
+                    MinecraftClient client = MinecraftClient.getInstance();
+                    if (client.player != null) {
+                        // Apply the current rotation from the controller to the player
+                        float currentYaw = rotationController.getCurrentYaw(client.player.getYaw());
+                        float currentPitch = rotationController.getCurrentPitch(client.player.getPitch());
+
+                        client.player.setYaw(currentYaw);
+                        client.player.setPitch(currentPitch);
+                    }
+                }
+            } catch (Exception e) {
+                // Handle reflection errors gracefully
+                System.out.println("DEBUG: Error applying continuous rotation: " + e.getMessage());
+            }
+        }
+    }
+
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             this.close();
             return true;
         }
-        
+
         if (game == null) return super.keyPressed(keyCode, scanCode, modifiers);
 
         if (keyCode == GLFW.GLFW_KEY_R) {
@@ -567,7 +608,7 @@ public class RhythmGameScreen extends Screen {
         if (handled) {
             return true;
         }
-        
+
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 

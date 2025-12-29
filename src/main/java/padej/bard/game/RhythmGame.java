@@ -89,6 +89,11 @@ public class RhythmGame {
             if (songName != null && !noteBlockManager.checkSongCompatibility(songName, this.laneCount)) {
                 throw new RuntimeException("Недостаточно подходящих нотных блоков для воспроизведения песни!");
             }
+
+            // Set up continuous rotation for the song
+            if (songName != null) {
+                noteBlockManager.setupContinuousRotationForSong(songName, this.laneCount);
+            }
         }
 
         if (songName != null) {
@@ -135,6 +140,11 @@ public class RhythmGame {
 
             if (songName != null && !noteBlockManager.checkSongCompatibility(songName, this.laneCount)) {
                 throw new RuntimeException("Недостаточно подходящих нотных блоков для воспроизведения песни!");
+            }
+
+            // Set up continuous rotation for the song
+            if (songName != null) {
+                noteBlockManager.setupContinuousRotationForSong(songName, this.laneCount);
             }
         }
 
@@ -223,6 +233,19 @@ public class RhythmGame {
 
         if (autoMode) {
             autoHitNotes(currentTime);
+        }
+
+        // Update continuous rotation if in server mode
+        if (serverMode && noteBlockManager != null) {
+            // Calculate the elapsed time since the game started
+            float elapsedSeconds = (currentTime - gameStartTime) / 1000.0f;
+
+            // Calculate the time it takes for a note to fall from top to hit zone
+            float noteSpeed = getCurrentNoteSpeed();
+            float distanceToHitZone = 450.0f; // Assuming notes fall from y=-50 to hit zone at y=450 (400px total)
+            float noteFallTime = distanceToHitZone / noteSpeed; // Time in seconds
+
+            noteBlockManager.updateContinuousRotationForGameplay(elapsedSeconds, noteFallTime);
         }
 
         if (usingNBSPatterns && !nbsPatterns.isEmpty()) {
@@ -553,7 +576,16 @@ public class RhythmGame {
 
     private void playNoteSound(Note note) {
         if (serverMode && noteBlockManager != null) {
-            noteBlockManager.playNote(note);
+            // With continuous rotation, we just trigger the note block without additional rotation
+            // The player's view is already continuously moving along the trajectory
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null) {
+                // Find the best matching block for this note and trigger it
+                padej.bard.noteblock.NoteBlockManager.NoteBlockInfo blockInfo = noteBlockManager.findBestMatchingBlock(note);
+                if (blockInfo != null) {
+                    padej.bard.noteblock.util.NoteBlockUtils.clickNoteBlockImproved(client, blockInfo.getPos());
+                }
+            }
         } else {
             playNBSNoteSound(note);
         }
@@ -586,7 +618,15 @@ public class RhythmGame {
     private void playDefaultNoteSound(Note.NoteType noteType, float volume) {
         if (serverMode && noteBlockManager != null) {
             Note tempNote = new Note(noteType, System.currentTimeMillis(), 0);
-            noteBlockManager.playNote(tempNote);
+            // With continuous rotation, we just trigger the note block without additional rotation
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null) {
+                // Find the best matching block for this note and trigger it
+                padej.bard.noteblock.NoteBlockManager.NoteBlockInfo blockInfo = noteBlockManager.findBestMatchingBlock(tempNote);
+                if (blockInfo != null) {
+                    padej.bard.noteblock.util.NoteBlockUtils.clickNoteBlockImproved(client, blockInfo.getPos());
+                }
+            }
         } else {
             MinecraftClient client = MinecraftClient.getInstance();
             if (client.player != null && client.world != null) {
@@ -742,6 +782,10 @@ public class RhythmGame {
         autoMode = !autoMode;
     }
 
+    public Object getNoteBlockManager() {
+        return noteBlockManager;
+    }
+
     public String getPracticeModeInfo() {
         if (!practiceMode) return "";
         return String.format("Practice: %.1f/%.1f TPS (step: %.1f)",
@@ -763,5 +807,28 @@ public class RhythmGame {
 
         long currentTime = System.currentTimeMillis();
         startNewSongCycle(currentTime, true);
+
+        // Reset the rotation system when restarting the cycle
+        if (serverMode && noteBlockManager != null) {
+            // Re-setup the rotation for the new cycle to ensure proper synchronization
+            try {
+                // Use reflection to reset the rotation controller
+                java.lang.reflect.Field rotationControllerField =
+                    padej.bard.noteblock.NoteBlockManager.class.getDeclaredField("rotationController");
+                rotationControllerField.setAccessible(true);
+                padej.bard.noteblock.rotation.RotationController rotationController =
+                    (padej.bard.noteblock.rotation.RotationController) rotationControllerField.get(noteBlockManager);
+
+                // Reset the controller to start fresh with the new cycle
+                rotationController.reset();
+
+                // Since we don't have access to the original song name in RhythmGame,
+                // we'll just reset the rotation timing to match the new cycle start
+                // The rotation will resynchronize based on the new game start time
+            } catch (Exception e) {
+                System.out.println("DEBUG: Error resetting rotation on cycle restart: " + e.getMessage());
+            }
+        }
     }
+
 }

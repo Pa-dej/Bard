@@ -75,7 +75,7 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
     
     private void initializePlayback(String songName) {
         this.currentSong = songName;
-        
+
         try {
             List<NBSNotePattern> patterns = NBSSongManager.getNBSSongPatterns(songName, 4);
             if (patterns.isEmpty()) {
@@ -93,12 +93,15 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
             scanForNoteBlocks();
 
             assignNotesToBlocks();
-            
+
+            // Set up continuous rotation for the entire song
+            setupContinuousRotationForSong(songName, 4);
+
             isInitialized = true;
             isPlaying = true;
             playbackStartTime = System.currentTimeMillis();
             currentNoteIndex = 0;
-            
+
         } catch (Exception e) {
             BardLogger.error("Ошибка инициализации воспроизведения: " + e.getMessage());
         }
@@ -237,13 +240,22 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
     @Override
     public void onEndTick(MinecraftClient client) {
         if (!isPlaying || !isInitialized || client.player == null) return;
-        
+
         long currentTime = System.currentTimeMillis();
         float elapsedSeconds = (currentTime - playbackStartTime) / 1000.0f;
 
+        // Calculate the time it takes for a note to fall from top to hit zone
+        // Using a standard note speed for the standalone player
+        float noteSpeed = 200.0f; // Standard speed
+        float distanceToHitZone = 450.0f; // Assuming notes fall from y=-50 to hit zone at y=450
+        float noteFallTime = distanceToHitZone / noteSpeed; // Time in seconds
+
+        // Update continuous rotation with the absolute time using gameplay synchronization
+        rotationController.updateContinuousRotationForGameplay(elapsedSeconds, noteFallTime);
+
         while (currentNoteIndex < songNotes.size()) {
             NBSNotePattern.NBSPatternNote note = songNotes.get(currentNoteIndex);
-            
+
             if (note.getTimeOffset() <= elapsedSeconds) {
                 playNote(note, client);
                 currentNoteIndex++;
@@ -266,6 +278,79 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
         if (NoteBlockUtils.canInteractWith(client.player, blockInfo.pos(), MAX_REACH_DISTANCE)) {
             NoteBlockUtils.clickNoteBlockImproved(client, blockInfo.pos());
         }
+    }
+
+    // Add method to set up continuous rotation for the entire song
+    private void setupContinuousRotationForSong(String songName, int laneCount) {
+        if (availableNoteBlocks.isEmpty()) {
+            return;
+        }
+
+        try {
+            List<NBSNotePattern> patterns = NBSSongManager.getNBSSongPatterns(songName, laneCount);
+            if (patterns.isEmpty()) {
+                BardLogger.warn("Не удалось загрузить паттерны песни для настройки непрерывного вращения");
+                return;
+            }
+
+            MinecraftClient client = MinecraftClient.getInstance();
+            ClientPlayerEntity player = client.player;
+            if (player == null) {
+                return;
+            }
+
+            // Collect all notes with their timing and find corresponding blocks
+            List<RotationController.NoteBlockTiming> noteTimings = new ArrayList<>();
+            NBSNotePattern pattern = patterns.get(0);
+
+            for (NBSNotePattern.NBSPatternNote patternNote : pattern.getNotes()) {
+                NoteBlockInfo blockInfo = findBestMatchingBlockForPatternNote(patternNote);
+                if (blockInfo != null) {
+                    noteTimings.add(new RotationController.NoteBlockTiming(blockInfo.pos(), patternNote.getTimeOffset()));
+                }
+            }
+
+            // Set up the continuous rotation with the song's tempo
+            float songTempo = pattern.getTempo(); // Get the tempo from the pattern
+            rotationController.setupContinuousRotation(player, noteTimings, songTempo);
+        } catch (Exception e) {
+            BardLogger.error("Ошибка настройки непрерывного вращения: " + e.getMessage());
+        }
+    }
+
+    // Helper method to find best matching block for a pattern note
+    private NoteBlockInfo findBestMatchingBlockForPatternNote(NBSNotePattern.NBSPatternNote patternNote) {
+        NoteBlockInfo bestMatch = null;
+        int bestScore = -1;
+
+        for (NoteBlockInfo blockInfo : availableNoteBlocks) {
+            int score = calculateMatchScoreForPatternNote(patternNote, blockInfo);
+            if (score > bestScore) {
+                bestScore = score;
+                bestMatch = blockInfo;
+            }
+        }
+
+        return bestMatch;
+    }
+
+    // Helper method to calculate match score for pattern note
+    private int calculateMatchScoreForPatternNote(NBSNotePattern.NBSPatternNote patternNote, NoteBlockInfo blockInfo) {
+        int score = 0;
+
+        if (NoteBlockUtils.isInstrumentMatch(blockInfo.instrument(), patternNote.getNbsInstrument())) {
+            score += 100;
+        }
+
+        int expectedNote = NoteBlockUtils.convertNBSKeyToNoteBlock(patternNote.getNbsKey());
+        if (expectedNote == blockInfo.note()) {
+            score += 50;
+        } else {
+            int noteDifference = Math.abs(expectedNote - blockInfo.note());
+            score -= noteDifference * 5;
+        }
+
+        return Math.max(0, score);
     }
     
     private void cleanup() {

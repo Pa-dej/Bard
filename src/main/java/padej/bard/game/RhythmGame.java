@@ -242,7 +242,7 @@ public class RhythmGame {
 
             // Calculate the time it takes for a note to fall from top to hit zone
             float noteSpeed = getCurrentNoteSpeed();
-            float distanceToHitZone = 450.0f; // Assuming notes fall from y=-50 to hit zone at y=450 (400px total)
+            float distanceToHitZone = 500.0f; // Notes fall from y=-50 to hit zone at y=450 (500px total)
             float noteFallTime = distanceToHitZone / noteSpeed; // Time in seconds
 
             noteBlockManager.updateContinuousRotationForGameplay(elapsedSeconds, noteFallTime);

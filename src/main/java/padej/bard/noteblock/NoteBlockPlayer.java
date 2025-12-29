@@ -247,7 +247,7 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
         // Calculate the time it takes for a note to fall from top to hit zone
         // Using a standard note speed for the standalone player
         float noteSpeed = 200.0f; // Standard speed
-        float distanceToHitZone = 450.0f; // Assuming notes fall from y=-50 to hit zone at y=450
+        float distanceToHitZone = 500.0f; // Notes fall from y=-50 to hit zone at y=450 (500px total)
         float noteFallTime = distanceToHitZone / noteSpeed; // Time in seconds
 
         // Update continuous rotation with the absolute time using gameplay synchronization

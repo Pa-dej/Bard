@@ -67,6 +67,9 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
     // НОВОЕ: Контроллер ротации для точного поворота к блокам
     private final RotationController rotationController = new RotationController();
     
+    // НОВОЕ: Менеджер нотных блоков с поддержкой NBT
+    private final NoteBlockManager noteBlockManager = new NoteBlockManager();
+    
     private NoteBlockPlayer() {
         ClientTickEvents.END_CLIENT_TICK.register(this);
     }
@@ -104,6 +107,23 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
     
     public static boolean isPlaying() {
         return isPlaying;
+    }
+    
+    /**
+     * НОВОЕ: Получает экземпляр NoteBlockPlayer (создает если не существует)
+     */
+    public static NoteBlockPlayer getInstance() {
+        if (instance == null) {
+            instance = new NoteBlockPlayer();
+        }
+        return instance;
+    }
+    
+    /**
+     * НОВОЕ: Получает менеджер нотных блоков для доступа к block state функциональности
+     */
+    public NoteBlockManager getNoteBlockManager() {
+        return noteBlockManager;
     }
     
     private void initializePlayback(String songName, boolean practiceMode, float startTempo, float endTempo, float stepTempo) {

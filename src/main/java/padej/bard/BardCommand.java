@@ -13,10 +13,18 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.command.CommandRegistryAccess;
 import net.minecraft.text.Text;
 import padej.bard.nbs.NBSSongManager;
+import padej.bard.nbs.NBSSong;
+import padej.bard.nbs.NBSNote;
 import padej.bard.screen.RhythmGameScreen;
 import padej.bard.noteblock.NoteBlockPlayer;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.ArrayList;
+import java.util.stream.Collectors;
 
 public class BardCommand {
     // Провайдер автодополнения для названий песен
@@ -117,6 +125,22 @@ public class BardCommand {
                         return stopNoteBlockPlayback(context);
                     })
                 )
+                // /bard test-instrument - тестирует чтение инструментов нотных блоков
+                .then(ClientCommandManager.literal("test-instrument")
+                    .executes(context -> {
+                        return testInstrumentReading(context);
+                    })
+                )
+                // /bard instrumental <song> - показывает инструменты и ноты в песне
+                .then(ClientCommandManager.literal("instrumental")
+                    .then(ClientCommandManager.argument("song", StringArgumentType.string())
+                        .suggests(SONG_SUGGESTIONS)
+                        .executes(context -> {
+                            String songName = StringArgumentType.getString(context, "song");
+                            return showInstrumentalInfo(context, songName);
+                        })
+                    )
+                )
         );
     }
     
@@ -129,6 +153,8 @@ public class BardCommand {
         context.getSource().sendFeedback(Text.of("§e/bard info <song> §7- Информация о песне"));
         context.getSource().sendFeedback(Text.of("§e/bard stop §7- Остановить воспроизведение"));
         context.getSource().sendFeedback(Text.of("§e/bard refresh §7- Обновить кэш песен"));
+        context.getSource().sendFeedback(Text.of("§e/bard test-instrument §7- Тестировать чтение инструментов нотных блоков"));
+        context.getSource().sendFeedback(Text.of("§e/bard instrumental <song> §7- Показать инструменты и ноты в песне"));
         context.getSource().sendFeedback(Text.of("§7Режимы: §eclient §7(звуки клиента), §eserver §7(нотные блоки)"));
         context.getSource().sendFeedback(Text.of("§7Практика доступна для обоих режимов!"));
     }
@@ -402,6 +428,200 @@ public class BardCommand {
                 action.run();
                 executed = true;
             }
+        }
+    }
+    
+    /**
+     * НОВОЕ: Тестирует чтение инструментов нотных блоков
+     */
+    private static int testInstrumentReading(CommandContext<FabricClientCommandSource> context) {
+        context.getSource().sendFeedback(Text.of("§6Тестирование чтения инструментов нотных блоков..."));
+        
+        try {
+            // Получаем менеджер нотных блоков из NoteBlockPlayer
+            NoteBlockPlayer player = NoteBlockPlayer.getInstance();
+            if (player == null) {
+                context.getSource().sendFeedback(Text.of("§cОшибка: NoteBlockPlayer не инициализирован"));
+                return 0;
+            }
+            
+            // Вызываем тестовый метод
+            player.getNoteBlockManager().testNBTReading();
+            
+            context.getSource().sendFeedback(Text.of("§aТестирование завершено. Проверьте консоль для подробной информации."));
+            return 1;
+            
+        } catch (Exception e) {
+            context.getSource().sendFeedback(Text.of("§cОшибка при тестировании инструментов: " + e.getMessage()));
+            e.printStackTrace();
+            return 0;
+        }
+    }
+    
+    /**
+     * НОВОЕ: Показывает информацию об инструментах и нотах в песне
+     */
+    private static int showInstrumentalInfo(CommandContext<FabricClientCommandSource> context, String songName) {
+        context.getSource().sendFeedback(Text.of("§6Анализ инструментов в песне: §e" + songName));
+        
+        try {
+            // Проверяем существование песни
+            if (!NBSSongManager.songExists(songName)) {
+                context.getSource().sendFeedback(Text.of("§cПесня не найдена: " + songName));
+                return 0;
+            }
+            
+            // Загружаем песню
+            NBSSong song = NBSSongManager.loadSong(songName);
+            
+            // Анализируем инструменты и ноты
+            InstrumentAnalysis analysis = analyzeInstruments(song);
+            
+            // Выводим результаты
+            displayInstrumentAnalysis(context, analysis);
+            
+            return 1;
+            
+        } catch (Exception e) {
+            context.getSource().sendFeedback(Text.of("§cОшибка при анализе песни: " + e.getMessage()));
+            e.printStackTrace();
+            return 0;
+        }
+    }
+    
+    /**
+     * НОВОЕ: Анализирует инструменты и ноты в песне
+     */
+    private static InstrumentAnalysis analyzeInstruments(NBSSong song) {
+        InstrumentAnalysis analysis = new InstrumentAnalysis();
+        
+        // Проходим по всем нотам в песне
+        for (NBSNote note : song.notes()) {
+            int instrument = note.instrument();
+            int key = note.key();
+            
+            // Добавляем инструмент и ноту в анализ
+            analysis.addNote(instrument, key);
+        }
+        
+        return analysis;
+    }
+    
+    /**
+     * НОВОЕ: Выводит результаты анализа инструментов
+     */
+    private static void displayInstrumentAnalysis(CommandContext<FabricClientCommandSource> context, InstrumentAnalysis analysis) {
+        context.getSource().sendFeedback(Text.of(""));
+        context.getSource().sendFeedback(Text.of("§6=== Инструменты в песне ==="));
+        
+        // Получаем отсортированный список инструментов
+        List<Integer> instruments = analysis.getInstruments();
+        
+        if (instruments.isEmpty()) {
+            context.getSource().sendFeedback(Text.of("§7Инструменты не найдены"));
+            return;
+        }
+        
+        // Выводим каждый инструмент с его нотами
+        for (int instrument : instruments) {
+            String instrumentName = getInstrumentName(instrument);
+            List<Integer> keys = analysis.getKeysForInstrument(instrument);
+            
+            // Формируем строку с нотами
+            StringBuilder notesStr = new StringBuilder();
+            for (int i = 0; i < keys.size(); i++) {
+                if (i > 0) notesStr.append(" ");
+                
+                int key = keys.get(i);
+                String noteName = getNoteName(key);
+                int noteBlockNote = convertNBSKeyToNoteBlock(key);
+                
+                notesStr.append(String.format("§e%s§7(§f%d§7)", noteName, noteBlockNote));
+            }
+            
+            // Выводим строку для инструмента
+            context.getSource().sendFeedback(Text.of(String.format("§b%s§7: %s", instrumentName, notesStr.toString())));
+        }
+        
+        // Выводим общую статистику
+        context.getSource().sendFeedback(Text.of(""));
+        context.getSource().sendFeedback(Text.of(String.format("§7Всего инструментов: §f%d", instruments.size())));
+        context.getSource().sendFeedback(Text.of(String.format("§7Всего уникальных нот: §f%d", analysis.getTotalUniqueNotes())));
+    }
+    
+    /**
+     * НОВОЕ: Получает название инструмента по его номеру
+     */
+    private static String getInstrumentName(int instrument) {
+        return switch (instrument) {
+            case 0 -> "Harp";
+            case 1 -> "Double Bass";
+            case 2 -> "Bass Drum";
+            case 3 -> "Snare Drum";
+            case 4 -> "Click";
+            case 5 -> "Guitar";
+            case 6 -> "Flute";
+            case 7 -> "Bell";
+            case 8 -> "Chime";
+            case 9 -> "Xylophone";
+            case 10 -> "Iron Xylophone";
+            case 11 -> "Cow Bell";
+            case 12 -> "Didgeridoo";
+            case 13 -> "Bit";
+            case 14 -> "Banjo";
+            case 15 -> "Pling";
+            default -> "Unknown Instrument " + instrument;
+        };
+    }
+    
+    /**
+     * НОВОЕ: Получает название ноты по ключу NBS
+     */
+    private static String getNoteName(int key) {
+        // NBS ключи: 0-87, где 33 = F#4 (базовая нота)
+        // Названия нот в хроматической гамме
+        String[] noteNames = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        
+        // Вычисляем ноту относительно C0
+        int noteIndex = key % 12;
+        int octave = key / 12;
+        
+        return noteNames[noteIndex] + octave;
+    }
+    
+    /**
+     * НОВОЕ: Конвертирует NBS ключ в ноту нотного блока (0-24)
+     */
+    private static int convertNBSKeyToNoteBlock(int nbsKey) {
+        // NBS ключи: 0-87, нотные блоки: 0-24
+        // В стандарте NBS: ключ 33 = F#4, что должно соответствовать ноте 0 в нотных блоках
+        int adjustedKey = nbsKey - 33; // Приводим к базе, где 33 становится 0
+        return Math.max(0, Math.min(24, adjustedKey)); // Ограничиваем диапазоном 0-24
+    }
+    
+    /**
+     * НОВОЕ: Класс для анализа инструментов в песне
+     */
+    private static class InstrumentAnalysis {
+        private final Map<Integer, Set<Integer>> instrumentToKeys = new HashMap<>();
+        
+        public void addNote(int instrument, int key) {
+            instrumentToKeys.computeIfAbsent(instrument, k -> new TreeSet<>()).add(key);
+        }
+        
+        public List<Integer> getInstruments() {
+            return instrumentToKeys.keySet().stream().sorted().collect(Collectors.toList());
+        }
+        
+        public List<Integer> getKeysForInstrument(int instrument) {
+            Set<Integer> keys = instrumentToKeys.get(instrument);
+            return keys != null ? new ArrayList<>(keys) : new ArrayList<>();
+        }
+        
+        public int getTotalUniqueNotes() {
+            return instrumentToKeys.values().stream()
+                    .mapToInt(Set::size)
+                    .sum();
         }
     }
 }

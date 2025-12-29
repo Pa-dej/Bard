@@ -159,6 +159,8 @@ public class NoteBlockManager {
         BlockPos playerPos = player.getBlockPos();
         availableNoteBlocks.clear();
 
+        System.out.println("DEBUG: Начинаем сканирование нотных блоков вокруг позиции " + playerPos);
+
         // Сканируем область вокруг игрока
         for (int x = -SEARCH_RADIUS; x <= SEARCH_RADIUS; x++) {
             for (int y = -SEARCH_RADIUS; y <= SEARCH_RADIUS; y++) {
@@ -170,10 +172,16 @@ public class NoteBlockManager {
                         // Проверяем, можем ли мы достать до блока
                         double distance = player.getPos().distanceTo(Vec3d.ofCenter(pos));
                         if (distance <= MAX_REACH_DISTANCE) {
+                            System.out.println("DEBUG: Найден нотный блок в позиции " + pos + " (расстояние: " + String.format("%.2f", distance) + ")");
                             NoteBlockInfo info = analyzeNoteBlock(world, pos, state);
                             if (info != null) {
                                 availableNoteBlocks.add(info);
+                                System.out.println("DEBUG: Добавлен нотный блок: " + info);
+                            } else {
+                                System.out.println("DEBUG: Не удалось проанализировать нотный блок в " + pos);
                             }
+                        } else {
+                            System.out.println("DEBUG: Нотный блок в " + pos + " слишком далеко (расстояние: " + String.format("%.2f", distance) + ")");
                         }
                     }
                 }
@@ -181,22 +189,41 @@ public class NoteBlockManager {
         }
 
         System.out.println("Найдено доступных нотных блоков: " + availableNoteBlocks.size());
+        
+        // Выводим сводку по инструментам
+        if (!availableNoteBlocks.isEmpty()) {
+            System.out.println("DEBUG: Сводка по инструментам:");
+            Map<NoteBlockInstrument, Integer> instrumentCounts = new HashMap<>();
+            for (NoteBlockInfo block : availableNoteBlocks) {
+                instrumentCounts.merge(block.getInstrument(), 1, Integer::sum);
+            }
+            for (Map.Entry<NoteBlockInstrument, Integer> entry : instrumentCounts.entrySet()) {
+                System.out.println("  " + entry.getKey() + ": " + entry.getValue() + " блоков");
+            }
+        }
     }
 
     /**
      * Анализирует нотный блок и возвращает информацию о нем
+     * ОБНОВЛЕНО: Теперь использует block state поле instrument вместо блока под нотным блоком
      */
     private NoteBlockInfo analyzeNoteBlock(ClientWorld world, BlockPos pos, BlockState state) {
         try {
             // Получаем ноту блока (0-24)
             int note = state.get(NoteBlock.NOTE);
 
-            // Определяем инструмент на основе блока под нотным блоком
-            BlockPos belowPos = pos.down();
-            BlockState belowState = world.getBlockState(belowPos);
-
-            // Используем простую логику определения инструмента по блоку
-            NoteBlockInstrument instrument = getInstrumentFromBlock(belowState);
+            // НОВОЕ: Определяем инструмент из block state нотного блока
+            NoteBlockInstrument instrument = getInstrumentFromBlockState(state);
+            
+            // Если не удалось получить инструмент из block state, используем fallback по блоку под ним
+            if (instrument == null) {
+                System.out.println("DEBUG: Не удалось получить инструмент из block state для блока " + pos + ", используем fallback");
+                BlockPos belowPos = pos.down();
+                BlockState belowState = world.getBlockState(belowPos);
+                instrument = getInstrumentFromBlock(belowState);
+            } else {
+                System.out.println("DEBUG: Получен инструмент из block state для блока " + pos + ": " + instrument);
+            }
 
             return new NoteBlockInfo(pos, note, instrument);
         } catch (Exception e) {
@@ -206,7 +233,31 @@ public class NoteBlockManager {
     }
 
     /**
-     * Определяет инструмент нотного блока на основе блока под ним
+     * НОВОЕ: Определяет инструмент нотного блока из block state
+     */
+    private NoteBlockInstrument getInstrumentFromBlockState(BlockState state) {
+        try {
+            // В Java Edition 1.13+ инструмент хранится в block state
+            if (state.getBlock() != Blocks.NOTE_BLOCK) {
+                System.out.println("DEBUG: Блок не является нотным блоком: " + state.getBlock());
+                return null;
+            }
+            
+            // Получаем инструмент из block state
+            NoteBlockInstrument instrument = state.get(NoteBlock.INSTRUMENT);
+            System.out.println("DEBUG: Найден инструмент в block state: " + instrument + " для блока");
+            
+            return instrument;
+            
+        } catch (Exception e) {
+            System.err.println("Ошибка получения инструмента из block state: " + e.getMessage());
+            e.printStackTrace();
+            return null;
+        }
+    }
+
+    /**
+     * Определяет инструмент нотного блока на основе блока под ним (fallback метод)
      */
     private NoteBlockInstrument getInstrumentFromBlock(BlockState belowState) {
         String blockName = belowState.getBlock().toString().toLowerCase();
@@ -583,6 +634,70 @@ public class NoteBlockManager {
 
         // Кликаем ЛЕВОЙ кнопкой мыши по блоку (для воспроизведения звука)
         client.interactionManager.attackBlock(pos, Direction.UP);
+    }
+
+    /**
+     * НОВОЕ: Тестовый метод для проверки block state функциональности
+     * Можно вызвать из команды для отладки
+     */
+    public void testNBTReading() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        ClientWorld world = client.world;
+        ClientPlayerEntity player = client.player;
+
+        if (world == null || player == null) {
+            System.out.println("DEBUG: Мир или игрок недоступны для тестирования block state");
+            return;
+        }
+
+        BlockPos playerPos = player.getBlockPos();
+        System.out.println("DEBUG: Тестирование чтения block state нотных блоков вокруг позиции " + playerPos);
+
+        int testedBlocks = 0;
+        int successfulReads = 0;
+
+        // Сканируем область вокруг игрока
+        for (int x = -SEARCH_RADIUS; x <= SEARCH_RADIUS; x++) {
+            for (int y = -SEARCH_RADIUS; y <= SEARCH_RADIUS; y++) {
+                for (int z = -SEARCH_RADIUS; z <= SEARCH_RADIUS; z++) {
+                    BlockPos pos = playerPos.add(x, y, z);
+                    BlockState state = world.getBlockState(pos);
+
+                    if (state.getBlock() == Blocks.NOTE_BLOCK) {
+                        testedBlocks++;
+                        System.out.println("DEBUG: Тестируем нотный блок в позиции " + pos);
+                        
+                        // Тестируем получение инструмента из block state
+                        NoteBlockInstrument blockStateInstrument = getInstrumentFromBlockState(state);
+                        
+                        // Сравниваем с fallback методом
+                        BlockPos belowPos = pos.down();
+                        BlockState belowState = world.getBlockState(belowPos);
+                        NoteBlockInstrument fallbackInstrument = getInstrumentFromBlock(belowState);
+                        
+                        System.out.println("DEBUG: Результаты для блока " + pos + ":");
+                        System.out.println("  Block state инструмент: " + blockStateInstrument);
+                        System.out.println("  Fallback инструмент: " + fallbackInstrument);
+                        System.out.println("  Блок под нотным блоком: " + belowState.getBlock());
+                        System.out.println("  Нота блока: " + state.get(NoteBlock.NOTE));
+                        
+                        if (blockStateInstrument != null) {
+                            successfulReads++;
+                            System.out.println("  ✓ Block state чтение успешно");
+                        } else {
+                            System.out.println("  ✗ Block state чтение неудачно, используется fallback");
+                        }
+                        
+                        System.out.println();
+                    }
+                }
+            }
+        }
+
+        System.out.println("DEBUG: Тестирование завершено:");
+        System.out.println("  Всего нотных блоков: " + testedBlocks);
+        System.out.println("  Успешных block state чтений: " + successfulReads);
+        System.out.println("  Процент успеха: " + (testedBlocks > 0 ? (successfulReads * 100 / testedBlocks) : 0) + "%");
     }
 
     /**

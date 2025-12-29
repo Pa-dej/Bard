@@ -16,28 +16,22 @@ public class NoteParticle {
         this.x = startX;
         this.y = startY;
         this.color = noteColor;
-        
-        // Случайная скорость в разные стороны
-        this.velocityX = (random.nextFloat() - 0.5f) * 100.0f; // -50 до 50 пикселей/сек
+
+        this.velocityX = (random.nextFloat() - 0.5f) * 100.0f;
         this.velocityY = (random.nextFloat() - 0.5f) * 100.0f;
-        
-        // Случайное время жизни
-        this.maxLife = 0.5f + random.nextFloat() * 0.5f; // 0.5-1.0 секунды
+
+        this.maxLife = 0.5f + random.nextFloat() * 0.5f;
         this.life = maxLife;
-        
-        // Случайный размер
-        this.size = 2 + random.nextInt(4); // 2-5 пикселей
+
+        this.size = 2 + random.nextInt(4);
     }
     
     public void update(float deltaTime) {
-        // Обновляем позицию
         x += velocityX * deltaTime;
         y += velocityY * deltaTime;
-        
-        // Применяем гравитацию
-        velocityY += 50.0f * deltaTime; // Гравитация
-        
-        // Уменьшаем время жизни
+
+        velocityY += 50.0f * deltaTime;
+
         life -= deltaTime;
     }
     
@@ -51,7 +45,7 @@ public class NoteParticle {
     public int getSize() { return size; }
     
     public float getAlpha() {
-        return Math.max(0, life / maxLife); // Затухаем со временем
+        return Math.max(0, life / maxLife);
     }
     
     public int getColorWithAlpha() {

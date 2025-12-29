@@ -3,10 +3,6 @@ package padej.bard.noteblock.rotation;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
-/**
- * Класс для представления углов поворота (yaw, pitch)
- * Основан на системе ротации из Zenith
- */
 public class Angle {
     private float yaw;
     private float pitch;
@@ -32,9 +28,6 @@ public class Angle {
         this.pitch = MathHelper.clamp(pitch, -90.0f, 90.0f);
     }
     
-    /**
-     * Преобразует угол в вектор направления
-     */
     public Vec3d toVector() {
         float yawRad = (float) Math.toRadians(yaw);
         float pitchRad = (float) Math.toRadians(pitch);
@@ -47,9 +40,6 @@ public class Angle {
         return new Vec3d(sinYaw * cosPitch, sinPitch, cosYaw * cosPitch);
     }
     
-    /**
-     * Применяет чувствительность мыши для создания "snap" эффекта
-     */
     public Angle adjustSensitivity(Angle previousAngle) {
         if (previousAngle == null) return this;
         
@@ -60,43 +50,27 @@ public class Angle {
         return new Angle(adjustedYaw, MathHelper.clamp(adjustedPitch, -90f, 90f));
     }
     
-    /**
-     * Вычисляет GCD (Greatest Common Divisor) для чувствительности мыши
-     */
     private double computeGcd() {
-        // Упрощенная версия - в реальной реализации это зависит от настроек мыши
-        return 0.5; // Базовое значение для создания snap эффекта
+        return 0.5;
     }
     
-    /**
-     * Корректирует ось с учетом GCD
-     */
     private float adjustAxis(float axisValue, float previousValue, double gcd) {
         float delta = axisValue - previousValue;
         return previousValue + Math.round(delta / gcd) * (float) gcd;
     }
     
-    /**
-     * Вычисляет разность между двумя углами
-     */
     public static Angle calculateDelta(Angle current, Angle target) {
         float yawDelta = MathHelper.wrapDegrees(target.yaw - current.yaw);
         float pitchDelta = target.pitch - current.pitch;
         return new Angle(yawDelta, pitchDelta);
     }
     
-    /**
-     * Линейная интерполяция между углами
-     */
     public static Angle lerp(Angle from, Angle to, float factor) {
         float yaw = MathHelper.lerp(factor, from.yaw, to.yaw);
         float pitch = MathHelper.lerp(factor, from.pitch, to.pitch);
         return new Angle(yaw, pitch);
     }
     
-    /**
-     * Создает угол для взгляда на определенную позицию
-     */
     public static Angle lookAt(Vec3d from, Vec3d to) {
         Vec3d direction = to.subtract(from).normalize();
         

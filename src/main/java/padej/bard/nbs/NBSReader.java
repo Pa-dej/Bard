@@ -23,14 +23,12 @@ public class NBSReader implements AutoCloseable {
     }
     
     public short readShort() throws IOException {
-        // NBS использует little-endian, а Java по умолчанию big-endian
         int low = stream.readUnsignedByte();
         int high = stream.readUnsignedByte();
         return (short) ((high << 8) | low);
     }
     
     public int readInt() throws IOException {
-        // Little-endian int
         int b1 = stream.readUnsignedByte();
         int b2 = stream.readUnsignedByte();
         int b3 = stream.readUnsignedByte();

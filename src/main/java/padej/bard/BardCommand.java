@@ -17,6 +17,7 @@ import padej.bard.nbs.NBSSong;
 import padej.bard.nbs.NBSNote;
 import padej.bard.screen.RhythmGameScreen;
 import padej.bard.noteblock.NoteBlockPlayer;
+import padej.bard.noteblock.NoteBlockManager;
 
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,6 @@ import java.util.ArrayList;
 import java.util.stream.Collectors;
 
 public class BardCommand {
-    // Провайдер автодополнения для названий песен
     private static final SuggestionProvider<FabricClientCommandSource> SONG_SUGGESTIONS = (context, builder) -> {
         List<String> songs = NBSSongManager.getAvailableSongs();
         for (String song : songs) {
@@ -36,7 +36,6 @@ public class BardCommand {
         return builder.buildFuture();
     };
     
-    // Провайдер автодополнения для режимов воспроизведения
     private static final SuggestionProvider<FabricClientCommandSource> PLAY_MODE_SUGGESTIONS = (context, builder) -> {
         builder.suggest("client");
         builder.suggest("server");
@@ -50,12 +49,10 @@ public class BardCommand {
         dispatcher.register(
             ClientCommandManager.literal("bard")
                 .executes(context -> {
-                    // Команда без аргументов - показываем помощь
                     showHelp(context);
                     return 1;
                 })
-                // /bard play <song> <client|server> [lanes] [practice args]
-                .then(ClientCommandManager.literal("play")
+                    .then(ClientCommandManager.literal("play")
                     .then(ClientCommandManager.argument("song", StringArgumentType.string())
                         .suggests(SONG_SUGGESTIONS)
                         .then(ClientCommandManager.argument("mode", StringArgumentType.string())
@@ -119,20 +116,17 @@ public class BardCommand {
                         })
                     )
                 )
-                // /bard stop - останавливает воспроизведение через нотные блоки
-                .then(ClientCommandManager.literal("stop")
+                    .then(ClientCommandManager.literal("stop")
                     .executes(context -> {
                         return stopNoteBlockPlayback(context);
                     })
                 )
-                // /bard test-instrument - тестирует чтение инструментов нотных блоков
-                .then(ClientCommandManager.literal("test-instrument")
+                    .then(ClientCommandManager.literal("test-instrument")
                     .executes(context -> {
                         return testInstrumentReading(context);
                     })
                 )
-                // /bard instrumental <song> - показывает инструменты и ноты в песне
-                .then(ClientCommandManager.literal("instrumental")
+                    .then(ClientCommandManager.literal("instrumental")
                     .then(ClientCommandManager.argument("song", StringArgumentType.string())
                         .suggests(SONG_SUGGESTIONS)
                         .executes(context -> {
@@ -211,47 +205,36 @@ public class BardCommand {
         return true;
     }
     
-    /**
-     * НОВОЕ: Проверяет совместимость песни с доступными нотными блоками
-     */
     private static boolean validateNoteBlockCompatibility(CommandContext<FabricClientCommandSource> context, String songName, int laneCount) {
-        // Создаем временный менеджер нотных блоков для проверки
         padej.bard.noteblock.NoteBlockManager tempManager = new padej.bard.noteblock.NoteBlockManager();
-        
-        // Получаем детальную информацию о совместимости
+
         padej.bard.noteblock.CompatibilityResult result = tempManager.checkSongCompatibilityDetailed(songName, laneCount);
         
         if (!result.isCompatible()) {
             context.getSource().sendFeedback(Text.of("§cНедостаточно подходящих нотных блоков для воспроизведения песни!"));
             context.getSource().sendFeedback(Text.of("§7Требуется: " + result.getTotalRequired() + " типов нот, доступно: " + result.getTotalAvailable()));
             context.getSource().sendFeedback(Text.of("§7Найдено нотных блоков: " + result.getAvailableBlocks()));
-            
-            // Показываем список недостающих нот
+
             if (!result.getMissingNotes().isEmpty()) {
                 context.getSource().sendFeedback(Text.of("§cНедостающие ноты:"));
-                
-                // Группируем по инструментам для более читаемого вывода
+
                 java.util.Map<String, java.util.List<Integer>> groupedMissing = new java.util.HashMap<>();
                 for (padej.bard.noteblock.CompatibilityResult.MissingNoteInfo missing : result.getMissingNotes()) {
                     groupedMissing.computeIfAbsent(missing.getInstrumentName(), k -> new java.util.ArrayList<>())
                                   .add(missing.getNote());
                 }
-                
-                // Выводим сгруппированную информацию
+
                 for (java.util.Map.Entry<String, java.util.List<Integer>> entry : groupedMissing.entrySet()) {
                     String instrumentName = entry.getKey();
                     java.util.List<Integer> notes = entry.getValue();
-                    
-                    // Сортируем ноты для лучшего отображения
+
                     notes.sort(Integer::compareTo);
-                    
-                    // Формируем строку с нотами
+
                     StringBuilder notesStr = new StringBuilder();
                     for (int i = 0; i < notes.size(); i++) {
                         if (i > 0) notesStr.append(", ");
                         notesStr.append(notes.get(i));
-                        
-                        // Ограничиваем количество показываемых нот чтобы не спамить чат
+
                         if (i >= 4 && notes.size() > 5) {
                             notesStr.append(" и ещё ").append(notes.size() - 5);
                             break;
@@ -272,15 +255,13 @@ public class BardCommand {
     
     private static int startNoteBlockPlayback(CommandContext<FabricClientCommandSource> context, String songName, int laneCount) {
         context.getSource().sendFeedback(Text.of("§7Поиск подходящих нотных блоков для песни: " + songName));
-        
-        // НОВОЕ: Проверяем совместимость ДО открытия экрана
+
         if (!validateNoteBlockCompatibility(context, songName, laneCount)) {
-            return 0; // Не открываем экран если нет подходящих блоков
+            return 0;
         }
         
         context.getSource().sendFeedback(Text.of("§aВсе необходимые нотные блоки найдены! Запуск ритм-игры..."));
-        
-        // Запускаем ритм-игру с режимом нотных блоков
+
         scheduleNoteBlockGameScreen(songName, laneCount);
         return 1;
     }
@@ -303,15 +284,13 @@ public class BardCommand {
     private static int startNoteBlockPracticePlayback(CommandContext<FabricClientCommandSource> context, String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
         context.getSource().sendFeedback(Text.of("§7Поиск подходящих нотных блоков для режима практики: " + songName));
         context.getSource().sendFeedback(Text.of("§7Темп: " + startTempo + " → " + endTempo + " TPS (шаг: " + stepTempo + ")"));
-        
-        // НОВОЕ: Проверяем совместимость ДО открытия экрана
+
         if (!validateNoteBlockCompatibility(context, songName, laneCount)) {
-            return 0; // Не открываем экран если нет подходящих блоков
+            return 0;
         }
         
         context.getSource().sendFeedback(Text.of("§aВсе необходимые нотные блоки найдены! Запуск режима практики..."));
-        
-        // Запускаем ритм-игру с режимом нотных блоков и практикой
+
         scheduleNoteBlockPracticeGameScreen(songName, laneCount, startTempo, endTempo, stepTempo);
         return 1;
     }
@@ -383,14 +362,14 @@ public class BardCommand {
     private static void scheduleNoteBlockGameScreen(String songName, int laneCount) {
         new TickScheduler(10, () -> {
             MinecraftClient client = MinecraftClient.getInstance();
-            client.setScreen(new RhythmGameScreen(songName, laneCount, true)); // true = server mode
+            client.setScreen(new RhythmGameScreen(songName, laneCount, true));
         });
     }
     
     private static void scheduleNoteBlockPracticeGameScreen(String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
         new TickScheduler(10, () -> {
             MinecraftClient client = MinecraftClient.getInstance();
-            client.setScreen(new RhythmGameScreen(songName, laneCount, startTempo, endTempo, stepTempo, true)); // true = server mode
+            client.setScreen(new RhythmGameScreen(songName, laneCount, startTempo, endTempo, stepTempo, true));
         });
     }
 
@@ -431,22 +410,23 @@ public class BardCommand {
         }
     }
     
-    /**
-     * НОВОЕ: Тестирует чтение инструментов нотных блоков
-     */
     private static int testInstrumentReading(CommandContext<FabricClientCommandSource> context) {
         context.getSource().sendFeedback(Text.of("§6Тестирование чтения инструментов нотных блоков..."));
         
         try {
-            // Получаем менеджер нотных блоков из NoteBlockPlayer
             NoteBlockPlayer player = NoteBlockPlayer.getInstance();
             if (player == null) {
                 context.getSource().sendFeedback(Text.of("§cОшибка: NoteBlockPlayer не инициализирован"));
                 return 0;
             }
             
-            // Вызываем тестовый метод
-            player.getNoteBlockManager().testNBTReading();
+            NoteBlockManager manager = player.getNoteBlockManager();
+            if (manager == null) {
+                context.getSource().sendFeedback(Text.of("§cОшибка: NoteBlockManager недоступен в упрощенной версии"));
+                return 0;
+            }
+
+            manager.testNBTReading();
             
             context.getSource().sendFeedback(Text.of("§aТестирование завершено. Проверьте консоль для подробной информации."));
             return 1;
@@ -458,26 +438,19 @@ public class BardCommand {
         }
     }
     
-    /**
-     * НОВОЕ: Показывает информацию об инструментах и нотах в песне
-     */
     private static int showInstrumentalInfo(CommandContext<FabricClientCommandSource> context, String songName) {
         context.getSource().sendFeedback(Text.of("§6Анализ инструментов в песне: §e" + songName));
         
         try {
-            // Проверяем существование песни
             if (!NBSSongManager.songExists(songName)) {
                 context.getSource().sendFeedback(Text.of("§cПесня не найдена: " + songName));
                 return 0;
             }
-            
-            // Загружаем песню
+
             NBSSong song = NBSSongManager.loadSong(songName);
-            
-            // Анализируем инструменты и ноты
+
             InstrumentAnalysis analysis = analyzeInstruments(song);
-            
-            // Выводим результаты
+
             displayInstrumentAnalysis(context, analysis);
             
             return 1;
@@ -489,45 +462,34 @@ public class BardCommand {
         }
     }
     
-    /**
-     * НОВОЕ: Анализирует инструменты и ноты в песне
-     */
     private static InstrumentAnalysis analyzeInstruments(NBSSong song) {
         InstrumentAnalysis analysis = new InstrumentAnalysis();
-        
-        // Проходим по всем нотам в песне
+
         for (NBSNote note : song.notes()) {
             int instrument = note.instrument();
             int key = note.key();
-            
-            // Добавляем инструмент и ноту в анализ
+
             analysis.addNote(instrument, key);
         }
         
         return analysis;
     }
     
-    /**
-     * НОВОЕ: Выводит результаты анализа инструментов
-     */
     private static void displayInstrumentAnalysis(CommandContext<FabricClientCommandSource> context, InstrumentAnalysis analysis) {
         context.getSource().sendFeedback(Text.of(""));
         context.getSource().sendFeedback(Text.of("§6=== Инструменты в песне ==="));
-        
-        // Получаем отсортированный список инструментов
+
         List<Integer> instruments = analysis.getInstruments();
         
         if (instruments.isEmpty()) {
             context.getSource().sendFeedback(Text.of("§7Инструменты не найдены"));
             return;
         }
-        
-        // Выводим каждый инструмент с его нотами
+
         for (int instrument : instruments) {
             String instrumentName = getInstrumentName(instrument);
             List<Integer> keys = analysis.getKeysForInstrument(instrument);
-            
-            // Формируем строку с нотами
+
             StringBuilder notesStr = new StringBuilder();
             for (int i = 0; i < keys.size(); i++) {
                 if (i > 0) notesStr.append(" ");
@@ -538,20 +500,15 @@ public class BardCommand {
                 
                 notesStr.append(String.format("§e%s§7(§f%d§7)", noteName, noteBlockNote));
             }
-            
-            // Выводим строку для инструмента
+
             context.getSource().sendFeedback(Text.of(String.format("§b%s§7: %s", instrumentName, notesStr.toString())));
         }
-        
-        // Выводим общую статистику
+
         context.getSource().sendFeedback(Text.of(""));
         context.getSource().sendFeedback(Text.of(String.format("§7Всего инструментов: §f%d", instruments.size())));
         context.getSource().sendFeedback(Text.of(String.format("§7Всего уникальных нот: §f%d", analysis.getTotalUniqueNotes())));
     }
     
-    /**
-     * НОВОЕ: Получает название инструмента по его номеру
-     */
     private static String getInstrumentName(int instrument) {
         return switch (instrument) {
             case 0 -> "Harp";
@@ -574,34 +531,20 @@ public class BardCommand {
         };
     }
     
-    /**
-     * НОВОЕ: Получает название ноты по ключу NBS
-     */
     private static String getNoteName(int key) {
-        // NBS ключи: 0-87, где 33 = F#4 (базовая нота)
-        // Названия нот в хроматической гамме
         String[] noteNames = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-        
-        // Вычисляем ноту относительно C0
+
         int noteIndex = key % 12;
         int octave = key / 12;
         
         return noteNames[noteIndex] + octave;
     }
     
-    /**
-     * НОВОЕ: Конвертирует NBS ключ в ноту нотного блока (0-24)
-     */
     private static int convertNBSKeyToNoteBlock(int nbsKey) {
-        // NBS ключи: 0-87, нотные блоки: 0-24
-        // В стандарте NBS: ключ 33 = F#4, что должно соответствовать ноте 0 в нотных блоках
-        int adjustedKey = nbsKey - 33; // Приводим к базе, где 33 становится 0
-        return Math.max(0, Math.min(24, adjustedKey)); // Ограничиваем диапазоном 0-24
+        int adjustedKey = nbsKey - 33;
+        return Math.max(0, Math.min(24, adjustedKey));
     }
     
-    /**
-     * НОВОЕ: Класс для анализа инструментов в песне
-     */
     private static class InstrumentAnalysis {
         private final Map<Integer, Set<Integer>> instrumentToKeys = new HashMap<>();
         

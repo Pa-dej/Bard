@@ -3,9 +3,6 @@ package padej.bard.noteblock;
 import java.util.List;
 import java.util.ArrayList;
 
-/**
- * Результат проверки совместимости песни с доступными нотными блоками
- */
 public class CompatibilityResult {
     private final boolean compatible;
     private final List<MissingNoteInfo> missingNotes;
@@ -42,9 +39,6 @@ public class CompatibilityResult {
         return availableBlocks;
     }
     
-    /**
-     * Информация о недостающей ноте
-     */
     public static class MissingNoteInfo {
         private final int instrument;
         private final int note;

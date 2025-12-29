@@ -26,8 +26,8 @@ public class NotePattern {
     
     public static class PatternNote {
         private final Note.NoteType type;
-        private final float timeOffset; // в секундах от начала паттерна
-        
+        private final float timeOffset;
+
         public PatternNote(Note.NoteType type, float timeOffset) {
             this.type = type;
             this.timeOffset = timeOffset;
@@ -37,7 +37,6 @@ public class NotePattern {
         public float getTimeOffset() { return timeOffset; }
     }
     
-    // Предустановленные паттерны
     public static NotePattern createSimplePattern() {
         NotePattern pattern = new NotePattern("Simple");
         pattern.addNote(Note.NoteType.Z, 0.0f);

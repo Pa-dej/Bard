@@ -111,11 +111,47 @@ public class RotationController {
         cycleDuration = (float) (maxTime - firstNoteTime);
         this.originalFirstNoteTime = (float) firstNoteTime;
 
+        // Вычисляем среднее время между нотами для адаптивной генерации контрольных точек
+        float avgTimeDelta = cycleDuration / Math.max(1, sortedTimings.size() - 1);
+
+        // Создаем точки траектории с углами
+        List<Angle> angles = new ArrayList<>();
+        List<Float> times = new ArrayList<>();
+
         for (NoteBlockTiming timing : sortedTimings) {
             Vec3d blockCenter = Vec3d.ofCenter(timing.blockPos());
             Angle angle = Angle.lookAt(playerEyePos, blockCenter);
             float adjustedTime = (float) (timing.timeOffset() - firstNoteTime);
-            rotationTrajectory.add(new RotationPoint(adjustedTime, angle));
+
+            angles.add(angle);
+            times.add(adjustedTime);
+        }
+
+        // Добавляем первую точку без контрольных точек
+        if (!angles.isEmpty()) {
+            rotationTrajectory.add(new RotationPoint(times.get(0), angles.get(0)));
+        }
+
+        // Генерируем контрольные точки Безье для каждого последующего сегмента
+        for (int i = 1; i < angles.size(); i++) {
+            Angle prevAngle = angles.get(i - 1);
+            Angle currentAngle = angles.get(i);
+            float timeDelta = times.get(i) - times.get(i - 1);
+
+            // Генерируем контрольные точки для перехода от prevAngle к currentAngle
+            Angle[] controlPoints = BezierCurve.generateAdaptiveControlPoints(
+                prevAngle,
+                currentAngle,
+                timeDelta,
+                avgTimeDelta
+            );
+
+            rotationTrajectory.add(new RotationPoint(
+                times.get(i),
+                currentAngle,
+                controlPoints[0],
+                controlPoints[1]
+            ));
         }
 
         isContinuousRotationActive = true;
@@ -229,6 +265,9 @@ public class RotationController {
         }
     }
 
+    /**
+     * Получает интерполированный угол в текущий момент времени используя кубические кривые Безье.
+     */
     private Angle getInterpolatedAngle() {
         if (rotationTrajectory.isEmpty()) {
             return null;
@@ -239,6 +278,7 @@ public class RotationController {
         RotationPoint before = null;
         RotationPoint after = null;
 
+        // Находим два ближайших ротационных пойнта
         for (int i = 0; i < rotationTrajectory.size(); i++) {
             RotationPoint point = rotationTrajectory.get(i);
             if (point.time() <= absoluteTime) {
@@ -249,6 +289,7 @@ public class RotationController {
             }
         }
 
+        // Граничные случаи
         if (before == null) {
             return rotationTrajectory.get(0).angle();
         }
@@ -262,15 +303,28 @@ public class RotationController {
             return before.angle();
         }
 
-        float factor = Math.min(1.0f, Math.max(0.0f, (absoluteTime - before.time()) / timeDiff));
+        // Вычисляем параметр t для кривой Безье (0 = начало, 1 = конец)
+        float t = Math.min(1.0f, Math.max(0.0f, (absoluteTime - before.time()) / timeDiff));
 
-        Angle beforeAngle = before.angle();
-        Angle afterAngle = after.angle();
+        // Если у целевой точки нет контрольных точек, используем линейную интерполяцию
+        if (after.controlPoint1() == null || after.controlPoint2() == null) {
+            Angle beforeAngle = before.angle();
+            Angle afterAngle = after.angle();
 
-        float interpolatedYaw = interpolateAngle(beforeAngle.getYaw(), afterAngle.getYaw(), factor);
-        float interpolatedPitch = interpolateAngle(beforeAngle.getPitch(), afterAngle.getPitch(), factor);
+            float interpolatedYaw = interpolateAngle(beforeAngle.getYaw(), afterAngle.getYaw(), t);
+            float interpolatedPitch = interpolateAngle(beforeAngle.getPitch(), afterAngle.getPitch(), t);
 
-        return new Angle(interpolatedYaw, interpolatedPitch);
+            return new Angle(interpolatedYaw, interpolatedPitch);
+        }
+
+        // Используем кубическую кривую Безье для плавной интерполяции
+        return BezierCurve.interpolateAngle(
+            t,
+            before.angle(),
+            after.angle(),
+            after.controlPoint1(),
+            after.controlPoint2()
+        );
     }
 
     private float interpolateAngle(float start, float end, float factor) {
@@ -484,7 +538,11 @@ public class RotationController {
     }
 
     public record NoteBlockTiming(BlockPos blockPos, double timeOffset) {}
-    private record RotationPoint(float time, Angle angle) {}
+    private record RotationPoint(float time, Angle angle, Angle controlPoint1, Angle controlPoint2) {
+        public RotationPoint(float time, Angle angle) {
+            this(time, angle, null, null);
+        }
+    }
 
     public static class RotationStats {
         private final long lastRotationTime;

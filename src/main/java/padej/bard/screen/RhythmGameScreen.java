@@ -626,6 +626,17 @@ public class RhythmGameScreen extends Screen {
     public void close() {
         options.getMaxFps().setValue(saveFPS);
         options.getEnableVsync().setValue(saveVSync);
+
+        // Останавливаем движение персонажа при закрытии экрана
+        if (game != null && game.isServerMode()) {
+            Object noteBlockManagerObj = game.getNoteBlockManager();
+            if (noteBlockManagerObj instanceof padej.bard.noteblock.NoteBlockManager) {
+                padej.bard.noteblock.NoteBlockManager noteBlockManager =
+                    (padej.bard.noteblock.NoteBlockManager) noteBlockManagerObj;
+                noteBlockManager.stopMovement();
+            }
+        }
+
         super.close();
     }
 

@@ -18,6 +18,7 @@ import net.minecraft.util.math.Vec3d;
 import padej.bard.game.NBSNotePattern;
 import padej.bard.game.Note;
 import padej.bard.noteblock.rotation.RotationController;
+import padej.bard.noteblock.rotation.MovementController;
 import padej.bard.util.BardLogger;
 import padej.bard.noteblock.util.NoteBlockUtils;
 
@@ -32,6 +33,11 @@ public class NoteBlockManager {
     private static final int MAX_REACH_DISTANCE = 5;
 
     private final RotationController rotationController = new RotationController();
+    private final MovementController movementController = new MovementController();
+
+    // Информация о текущей песне для пересчета аима
+    private String currentSongName;
+    private int currentLaneCount;
 
     public NoteBlockManager() {
         initialize();
@@ -375,6 +381,10 @@ public class NoteBlockManager {
         }
 
         try {
+            // Сохраняем информацию о песне для пересчета аима
+            this.currentSongName = songName;
+            this.currentLaneCount = laneCount;
+
             List<padej.bard.game.NBSNotePattern> patterns = padej.bard.nbs.NBSSongManager.getNBSSongPatterns(songName, laneCount);
             if (patterns.isEmpty()) {
                 BardLogger.warn("Не удалось загрузить паттерны песни для настройки непрерывного вращения");
@@ -402,8 +412,45 @@ public class NoteBlockManager {
 
             float songTempo = pattern.getTempo();
             rotationController.setupContinuousRotation(player, noteTimings, songTempo);
+
+            // Запускаем контроллер движения и устанавливаем callback для пересчета аима
+            movementController.start(player);
+            movementController.setOnMovementFinished(() -> recalculateAimPath());
         } catch (Exception e) {
             BardLogger.error("Ошибка настройки непрерывного вращения: " + e.getMessage());
+        }
+    }
+
+    private void recalculateAimPath() {
+        if (currentSongName == null) return;
+
+        try {
+            MinecraftClient client = MinecraftClient.getInstance();
+            ClientPlayerEntity player = client.player;
+            if (player == null) return;
+
+            List<padej.bard.game.NBSNotePattern> patterns = padej.bard.nbs.NBSSongManager.getNBSSongPatterns(currentSongName, currentLaneCount);
+            if (patterns.isEmpty()) return;
+
+            List<RotationController.NoteBlockTiming> noteTimings = new ArrayList<>();
+            NBSNotePattern pattern = patterns.get(0);
+
+            for (NBSNotePattern.NBSPatternNote patternNote : pattern.getNotes()) {
+                Note mockNote = new Note(getNoteTypeForLaneIndex(0, currentLaneCount), 0, 0,
+                    patternNote.getNbsInstrument(), patternNote.getNbsKey(), patternNote.getNbsPitch());
+
+                NoteBlockInfo blockInfo = findBestMatchingBlock(mockNote);
+                if (blockInfo != null) {
+                    noteTimings.add(new RotationController.NoteBlockTiming(blockInfo.getPos(), patternNote.getTimeOffset()));
+                }
+            }
+
+            float songTempo = pattern.getTempo();
+            rotationController.setupContinuousRotation(player, noteTimings, songTempo);
+
+            System.out.println("DEBUG: Aim path recalculated after movement");
+        } catch (Exception e) {
+            BardLogger.error("Ошибка пересчета пути аима: " + e.getMessage());
         }
     }
 
@@ -425,6 +472,20 @@ public class NoteBlockManager {
 
     public void updateContinuousRotationForGameplay(float absoluteGameTime, float noteFallTime) {
         rotationController.updateContinuousRotationForGameplay(absoluteGameTime, noteFallTime);
+
+        // Обновляем движение персонажа
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player != null && movementController.isActive()) {
+            movementController.update(client.player);
+        }
+    }
+
+    public void stopMovement() {
+        movementController.stop();
+    }
+
+    public MovementController getMovementController() {
+        return movementController;
     }
 
     private Note.NoteType getNoteTypeForLaneIndex(int laneIndex, int laneCount) {

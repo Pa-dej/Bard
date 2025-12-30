@@ -143,10 +143,14 @@ public class RhythmGameScreen extends Screen {
         long currentTime = System.nanoTime();
         float deltaTime = (currentTime - lastUpdateTime) / 1_000_000_000.0f;
         lastUpdateTime = currentTime;
-        
+
         deltaTime = Math.min(deltaTime, 1.0f / 30.0f);
-        
+
         game.update(deltaTime);
+
+        if (game.shouldCloseScreen()) {
+            this.close();
+        }
     }
     
     private void renderGameField(DrawContext context) {
@@ -535,15 +539,21 @@ public class RhythmGameScreen extends Screen {
             instructionText += " (Sounds via Note Blocks)";
         }
         
-        context.drawCenteredTextWithShadow(this.textRenderer, instructionText, 
+        context.drawCenteredTextWithShadow(this.textRenderer, instructionText,
                                          this.width / 2, this.height - 45, 0xFFFFFFFF);
 
+        if (!game.isServerMode()) {
+            context.drawCenteredTextWithShadow(this.textRenderer,
+                                             "Press R to restart current cycle | Press A to toggle auto mode",
+                                             this.width / 2, this.height - 30, 0xFFFFFF88);
+        } else {
+            context.drawCenteredTextWithShadow(this.textRenderer,
+                                             "Press A to toggle auto mode",
+                                             this.width / 2, this.height - 30, 0xFFFFFF88);
+        }
+
         context.drawCenteredTextWithShadow(this.textRenderer,
-                                         "Press R to restart current cycle | Press A to toggle auto mode", 
-                                         this.width / 2, this.height - 30, 0xFFFFFF88);
-        
-        context.drawCenteredTextWithShadow(this.textRenderer, 
-                                         "Press ESC to exit", 
+                                         "Press ESC to exit",
                                          this.width / 2, this.height - 15, 0xFFAAAAAA);
     }
 
@@ -589,7 +599,7 @@ public class RhythmGameScreen extends Screen {
 
         if (game == null) return super.keyPressed(keyCode, scanCode, modifiers);
 
-        if (keyCode == GLFW.GLFW_KEY_R) {
+        if (keyCode == GLFW.GLFW_KEY_R && !game.isServerMode()) {
             game.restartCurrentCycle();
             return true;
         }

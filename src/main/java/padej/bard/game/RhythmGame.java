@@ -57,6 +57,7 @@ public class RhythmGame {
     private long songCycleDuration = 0;
     private int currentLoopNumber = 0;
     private boolean waitingForNotesToFinish = false;
+    private boolean shouldCloseScreen = false;
 
     public RhythmGame() {
         this.gameStartTime = System.currentTimeMillis();
@@ -318,8 +319,13 @@ public class RhythmGame {
 
             if (cycleElapsed >= songCycleDuration) {
                 if (notes.isEmpty() || allNotesProcessed()) {
-                    startNewSongCycle(currentTime);
-                    waitingForNotesToFinish = false;
+                    if (serverMode) {
+                        shouldCloseScreen = true;
+                        waitingForNotesToFinish = false;
+                    } else {
+                        startNewSongCycle(currentTime);
+                        waitingForNotesToFinish = false;
+                    }
                 } else {
                     if (!waitingForNotesToFinish) {
                         waitingForNotesToFinish = true;
@@ -787,6 +793,10 @@ public class RhythmGame {
             return;
         }
 
+        if (serverMode) {
+            return;
+        }
+
         notes.clear();
         particles.clear();
         loopLines.clear();
@@ -812,6 +822,10 @@ public class RhythmGame {
                 System.out.println("DEBUG: Error resetting rotation on cycle restart: " + e.getMessage());
             }
         }
+    }
+
+    public boolean shouldCloseScreen() {
+        return shouldCloseScreen;
     }
 
 }

@@ -170,14 +170,16 @@ public class BardCommand {
         if (!validateMode(context, mode)) return 0;
         if (!validateSong(context, songName)) return 0;
         if (!validatePracticeParams(context, startTempo, endTempo)) return 0;
-        
-        NBSSongManager.checkForUpdates();
-        
+
         if ("server".equals(mode)) {
-            return startNoteBlockPracticePlayback(context, songName, laneCount, startTempo, endTempo, stepTempo);
-        } else {
-            return startClientPracticePlayback(context, songName, laneCount, startTempo, endTempo, stepTempo);
+            context.getSource().sendFeedback(Text.of("§cРежим практики недоступен для server mode!"));
+            context.getSource().sendFeedback(Text.of("§7Используйте client mode для практики"));
+            return 0;
         }
+
+        NBSSongManager.checkForUpdates();
+
+        return startClientPracticePlayback(context, songName, laneCount, startTempo, endTempo, stepTempo);
     }
     
     private static boolean validateMode(CommandContext<FabricClientCommandSource> context, String mode) {
@@ -281,20 +283,6 @@ public class BardCommand {
         return 1;
     }
     
-    private static int startNoteBlockPracticePlayback(CommandContext<FabricClientCommandSource> context, String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
-        context.getSource().sendFeedback(Text.of("§7Поиск подходящих нотных блоков для режима практики: " + songName));
-        context.getSource().sendFeedback(Text.of("§7Темп: " + startTempo + " → " + endTempo + " TPS (шаг: " + stepTempo + ")"));
-
-        if (!validateNoteBlockCompatibility(context, songName, laneCount)) {
-            return 0;
-        }
-        
-        context.getSource().sendFeedback(Text.of("§aВсе необходимые нотные блоки найдены! Запуск режима практики..."));
-
-        scheduleNoteBlockPracticeGameScreen(songName, laneCount, startTempo, endTempo, stepTempo);
-        return 1;
-    }
-    
     private static int stopNoteBlockPlayback(CommandContext<FabricClientCommandSource> context) {
         if (NoteBlockPlayer.isPlaying()) {
             NoteBlockPlayer.stop();
@@ -363,13 +351,6 @@ public class BardCommand {
         new TickScheduler(10, () -> {
             MinecraftClient client = MinecraftClient.getInstance();
             client.setScreen(new RhythmGameScreen(songName, laneCount, true));
-        });
-    }
-    
-    private static void scheduleNoteBlockPracticeGameScreen(String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
-        new TickScheduler(10, () -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            client.setScreen(new RhythmGameScreen(songName, laneCount, startTempo, endTempo, stepTempo, true));
         });
     }
 
@@ -465,13 +446,25 @@ public class BardCommand {
     private static InstrumentAnalysis analyzeInstruments(NBSSong song) {
         InstrumentAnalysis analysis = new InstrumentAnalysis();
 
-        for (NBSNote note : song.notes()) {
+        List<NBSNote> sortedNotes = new ArrayList<>(song.notes());
+        sortedNotes.sort((a, b) -> Integer.compare(a.tick(), b.tick()));
+
+        Map<Integer, Integer> lastNoteByInstrument = new HashMap<>();
+
+        for (NBSNote note : sortedNotes) {
             int instrument = note.instrument();
             int key = note.key();
 
             analysis.addNote(instrument, key);
+
+            Integer previousKey = lastNoteByInstrument.get(instrument);
+            if (previousKey != null && previousKey != key) {
+                analysis.addTransition(instrument, previousKey, key);
+            }
+
+            lastNoteByInstrument.put(instrument, key);
         }
-        
+
         return analysis;
     }
     
@@ -480,7 +473,7 @@ public class BardCommand {
         context.getSource().sendFeedback(Text.of("§6=== Инструменты в песне ==="));
 
         List<Integer> instruments = analysis.getInstruments();
-        
+
         if (instruments.isEmpty()) {
             context.getSource().sendFeedback(Text.of("§7Инструменты не найдены"));
             return;
@@ -488,16 +481,16 @@ public class BardCommand {
 
         for (int instrument : instruments) {
             String instrumentName = getInstrumentName(instrument);
-            List<Integer> keys = analysis.getKeysForInstrument(instrument);
+            List<Integer> keys = analysis.getOptimizedKeysForInstrument(instrument);
 
             StringBuilder notesStr = new StringBuilder();
             for (int i = 0; i < keys.size(); i++) {
                 if (i > 0) notesStr.append(" ");
-                
+
                 int key = keys.get(i);
                 String noteName = getNoteName(key);
                 int noteBlockNote = convertNBSKeyToNoteBlock(key);
-                
+
                 notesStr.append(String.format("§e%s§7(§f%d§7)", noteName, noteBlockNote));
             }
 
@@ -507,6 +500,8 @@ public class BardCommand {
         context.getSource().sendFeedback(Text.of(""));
         context.getSource().sendFeedback(Text.of(String.format("§7Всего инструментов: §f%d", instruments.size())));
         context.getSource().sendFeedback(Text.of(String.format("§7Всего уникальных нот: §f%d", analysis.getTotalUniqueNotes())));
+        context.getSource().sendFeedback(Text.of(String.format("§7Всего переходов: §f%d", analysis.getTotalTransitions())));
+        context.getSource().sendFeedback(Text.of("§a(Ноты отсортированы по частоте переходов для улучшения эргономичности)"));
     }
     
     private static String getInstrumentName(int instrument) {
@@ -545,25 +540,120 @@ public class BardCommand {
         return Math.max(0, Math.min(24, adjustedKey));
     }
     
+    private static class NoteTransition {
+        private final int fromKey;
+        private final int toKey;
+
+        public NoteTransition(int fromKey, int toKey) {
+            this.fromKey = fromKey;
+            this.toKey = toKey;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) return true;
+            if (!(obj instanceof NoteTransition)) return false;
+            NoteTransition other = (NoteTransition) obj;
+            return fromKey == other.fromKey && toKey == other.toKey;
+        }
+
+        @Override
+        public int hashCode() {
+            return fromKey * 31 + toKey;
+        }
+    }
+
     private static class InstrumentAnalysis {
         private final Map<Integer, Set<Integer>> instrumentToKeys = new HashMap<>();
-        
+        private final Map<Integer, Map<NoteTransition, Integer>> instrumentToTransitions = new HashMap<>();
+
         public void addNote(int instrument, int key) {
             instrumentToKeys.computeIfAbsent(instrument, k -> new TreeSet<>()).add(key);
         }
-        
+
+        public void addTransition(int instrument, int fromKey, int toKey) {
+            Map<NoteTransition, Integer> transitions = instrumentToTransitions.computeIfAbsent(instrument, k -> new HashMap<>());
+            NoteTransition transition = new NoteTransition(fromKey, toKey);
+            transitions.put(transition, transitions.getOrDefault(transition, 0) + 1);
+        }
+
         public List<Integer> getInstruments() {
             return instrumentToKeys.keySet().stream().sorted().collect(Collectors.toList());
         }
-        
+
         public List<Integer> getKeysForInstrument(int instrument) {
             Set<Integer> keys = instrumentToKeys.get(instrument);
             return keys != null ? new ArrayList<>(keys) : new ArrayList<>();
         }
-        
+
+        public List<Integer> getOptimizedKeysForInstrument(int instrument) {
+            Set<Integer> keys = instrumentToKeys.get(instrument);
+            if (keys == null || keys.isEmpty()) {
+                return new ArrayList<>();
+            }
+
+            Map<NoteTransition, Integer> transitions = instrumentToTransitions.get(instrument);
+            if (transitions == null || transitions.isEmpty()) {
+                return new ArrayList<>(keys);
+            }
+
+            return optimizeNoteOrder(new ArrayList<>(keys), transitions);
+        }
+
+        private List<Integer> optimizeNoteOrder(List<Integer> keys, Map<NoteTransition, Integer> transitions) {
+            if (keys.size() <= 1) {
+                return keys;
+            }
+
+            List<Integer> optimized = new ArrayList<>();
+            Set<Integer> remaining = new TreeSet<>(keys);
+
+            Integer current = keys.get(0);
+            optimized.add(current);
+            remaining.remove(current);
+
+            while (!remaining.isEmpty()) {
+                Integer next = findBestNextNote(current, remaining, transitions);
+                optimized.add(next);
+                remaining.remove(next);
+                current = next;
+            }
+
+            return optimized;
+        }
+
+        private Integer findBestNextNote(int currentKey, Set<Integer> remaining, Map<NoteTransition, Integer> transitions) {
+            int bestScore = -1;
+            Integer bestNote = null;
+
+            for (Integer candidate : remaining) {
+                NoteTransition forward = new NoteTransition(currentKey, candidate);
+                NoteTransition backward = new NoteTransition(candidate, currentKey);
+
+                int score = transitions.getOrDefault(forward, 0) + transitions.getOrDefault(backward, 0);
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestNote = candidate;
+                }
+            }
+
+            if (bestNote == null) {
+                bestNote = remaining.iterator().next();
+            }
+
+            return bestNote;
+        }
+
         public int getTotalUniqueNotes() {
             return instrumentToKeys.values().stream()
                     .mapToInt(Set::size)
+                    .sum();
+        }
+
+        public int getTotalTransitions() {
+            return instrumentToTransitions.values().stream()
+                    .mapToInt(map -> map.values().stream().mapToInt(Integer::intValue).sum())
                     .sum();
         }
     }

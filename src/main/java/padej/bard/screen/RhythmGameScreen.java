@@ -129,7 +129,6 @@ public class RhythmGameScreen extends Screen {
 
         updateGame();
 
-        // Apply continuous rotation to the player if in server mode
         applyContinuousRotation();
 
         renderGameField(context);
@@ -553,13 +552,11 @@ public class RhythmGameScreen extends Screen {
             return;
         }
 
-        // Get the note block manager from the game
         Object noteBlockManagerObj = game.getNoteBlockManager();
         if (noteBlockManagerObj instanceof padej.bard.noteblock.NoteBlockManager) {
             padej.bard.noteblock.NoteBlockManager noteBlockManager =
                 (padej.bard.noteblock.NoteBlockManager) noteBlockManagerObj;
 
-            // Get the rotation controller from the note block manager
             try {
                 java.lang.reflect.Field rotationControllerField =
                     padej.bard.noteblock.NoteBlockManager.class.getDeclaredField("rotationController");
@@ -570,7 +567,6 @@ public class RhythmGameScreen extends Screen {
                 if (rotationController != null && rotationController.isContinuousRotationActive()) {
                     MinecraftClient client = MinecraftClient.getInstance();
                     if (client.player != null) {
-                        // Apply the current rotation from the controller to the player
                         float currentYaw = rotationController.getCurrentYaw(client.player.getYaw());
                         float currentPitch = rotationController.getCurrentPitch(client.player.getPitch());
 
@@ -579,7 +575,6 @@ public class RhythmGameScreen extends Screen {
                     }
                 }
             } catch (Exception e) {
-                // Handle reflection errors gracefully
                 System.out.println("DEBUG: Error applying continuous rotation: " + e.getMessage());
             }
         }

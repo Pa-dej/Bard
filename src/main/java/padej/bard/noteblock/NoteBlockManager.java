@@ -369,7 +369,6 @@ public class NoteBlockManager {
         return availableNoteBlocks.size();
     }
 
-    // Add method to set up continuous rotation for the entire song
     public void setupContinuousRotationForSong(String songName, int laneCount) {
         if (!isInitialized || availableNoteBlocks.isEmpty()) {
             return;
@@ -388,7 +387,6 @@ public class NoteBlockManager {
                 return;
             }
 
-            // Collect all notes with their timing and find corresponding blocks
             List<RotationController.NoteBlockTiming> noteTimings = new ArrayList<>();
             NBSNotePattern pattern = patterns.get(0);
 
@@ -402,40 +400,33 @@ public class NoteBlockManager {
                 }
             }
 
-            // Set up the continuous rotation with the song's tempo
-            float songTempo = pattern.getTempo(); // Get the tempo from the pattern
+            float songTempo = pattern.getTempo();
             rotationController.setupContinuousRotation(player, noteTimings, songTempo);
         } catch (Exception e) {
             BardLogger.error("Ошибка настройки непрерывного вращения: " + e.getMessage());
         }
     }
 
-    // Add method to update continuous rotation
     public void updateContinuousRotation() {
         rotationController.updateContinuousRotation();
     }
 
-    // Add method to update continuous rotation with absolute time
     public void updateContinuousRotationWithTime(float absoluteGameTime) {
         rotationController.updateContinuousRotation(absoluteGameTime);
     }
 
-    // Add method to update continuous rotation with proper synchronization
     public void updateContinuousRotationWithSync(float absoluteGameTime) {
         rotationController.updateContinuousRotationForCyclic(absoluteGameTime);
     }
 
-    // Add method to update continuous rotation for cyclic gameplay
     public void updateContinuousRotationForCyclic(float absoluteGameTime) {
         rotationController.updateContinuousRotationForCyclic(absoluteGameTime);
     }
 
-    // Add method to update continuous rotation synchronized with gameplay timing
     public void updateContinuousRotationForGameplay(float absoluteGameTime, float noteFallTime) {
         rotationController.updateContinuousRotationForGameplay(absoluteGameTime, noteFallTime);
     }
 
-    // Helper method to get note type for lane index
     private Note.NoteType getNoteTypeForLaneIndex(int laneIndex, int laneCount) {
         if (laneCount == 4) {
             return switch (laneIndex) {

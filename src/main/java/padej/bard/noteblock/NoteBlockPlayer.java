@@ -94,7 +94,6 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
 
             assignNotesToBlocks();
 
-            // Set up continuous rotation for the entire song
             setupContinuousRotationForSong(songName, 4);
 
             isInitialized = true;
@@ -244,13 +243,10 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
         long currentTime = System.currentTimeMillis();
         float elapsedSeconds = (currentTime - playbackStartTime) / 1000.0f;
 
-        // Calculate the time it takes for a note to fall from top to hit zone
-        // Using a standard note speed for the standalone player
-        float noteSpeed = 200.0f; // Standard speed
-        float distanceToHitZone = 500.0f; // Notes fall from y=-50 to hit zone at y=450 (500px total)
-        float noteFallTime = distanceToHitZone / noteSpeed; // Time in seconds
+        float noteSpeed = 200.0f;
+        float distanceToHitZone = 500.0f;
+        float noteFallTime = distanceToHitZone / noteSpeed;
 
-        // Update continuous rotation with the absolute time using gameplay synchronization
         rotationController.updateContinuousRotationForGameplay(elapsedSeconds, noteFallTime);
 
         while (currentNoteIndex < songNotes.size()) {
@@ -280,7 +276,6 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
         }
     }
 
-    // Add method to set up continuous rotation for the entire song
     private void setupContinuousRotationForSong(String songName, int laneCount) {
         if (availableNoteBlocks.isEmpty()) {
             return;
@@ -299,7 +294,6 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
                 return;
             }
 
-            // Collect all notes with their timing and find corresponding blocks
             List<RotationController.NoteBlockTiming> noteTimings = new ArrayList<>();
             NBSNotePattern pattern = patterns.get(0);
 
@@ -310,15 +304,13 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
                 }
             }
 
-            // Set up the continuous rotation with the song's tempo
-            float songTempo = pattern.getTempo(); // Get the tempo from the pattern
+            float songTempo = pattern.getTempo();
             rotationController.setupContinuousRotation(player, noteTimings, songTempo);
         } catch (Exception e) {
             BardLogger.error("Ошибка настройки непрерывного вращения: " + e.getMessage());
         }
     }
 
-    // Helper method to find best matching block for a pattern note
     private NoteBlockInfo findBestMatchingBlockForPatternNote(NBSNotePattern.NBSPatternNote patternNote) {
         NoteBlockInfo bestMatch = null;
         int bestScore = -1;
@@ -334,7 +326,6 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
         return bestMatch;
     }
 
-    // Helper method to calculate match score for pattern note
     private int calculateMatchScoreForPatternNote(NBSNotePattern.NBSPatternNote patternNote, NoteBlockInfo blockInfo) {
         int score = 0;
 

@@ -19,18 +19,17 @@ public class RotationController {
     private Angle targetRotation;
     private Angle previousRotation;
 
-    // Continuous rotation fields
     private List<RotationPoint> rotationTrajectory = new ArrayList<>();
     private long cycleStartTime = -1;
     private float cycleDuration = 0.0f;
     private boolean isContinuousRotationActive = false;
-    private float currentProgress = 0.0f; // 0.0 to 1.0 representing progress through the cycle
+    private float currentProgress = 0.0f;
 
     private long lastRotationSentAt = -1L;
-    private final long rotationCooldown = 50; // Reduced for smoother movement
+    private final long rotationCooldown = 50;
     private long last100MsSpanAt = -1L;
     private int last100MsSpanEstimatedPackets = 0;
-    private final int maxPacketsPer100Ms = 40; // Increased to allow for smoother rotation
+    private final int maxPacketsPer100Ms = 40;
     private long reducePacketsUntil = -1L;
 
     public RotationController() {
@@ -86,12 +85,6 @@ public class RotationController {
         return currentRotation != null && targetRotation != null || isContinuousRotationActive;
     }
 
-    /**
-     * Sets up a continuous rotation trajectory based on note timing
-     * @param player The player entity
-     * @param noteBlocks List of note blocks with their timing
-     * @param tempo The tempo of the song to properly scale the timing
-     */
     public void setupContinuousRotation(ClientPlayerEntity player, List<NoteBlockTiming> noteBlockTimings, float tempo) {
         if (player == null || noteBlockTimings.isEmpty()) {
             isContinuousRotationActive = false;
@@ -99,20 +92,17 @@ public class RotationController {
             return;
         }
 
-        // Sort by timing to ensure proper order
         List<NoteBlockTiming> sortedTimings = new ArrayList<>(noteBlockTimings);
         sortedTimings.sort(Comparator.comparingDouble(NoteBlockTiming::timeOffset));
 
         rotationTrajectory.clear();
         Vec3d playerEyePos = player.getEyePos();
 
-        // Calculate the total duration of the cycle
         double maxTime = sortedTimings.stream()
                 .mapToDouble(NoteBlockTiming::timeOffset)
                 .max()
                 .orElse(0.0);
 
-        // Find the first note time to use as offset
         double firstNoteTime = sortedTimings.stream()
                 .mapToDouble(NoteBlockTiming::timeOffset)
                 .min()
@@ -121,7 +111,6 @@ public class RotationController {
         cycleDuration = (float) (maxTime - firstNoteTime);
         this.originalFirstNoteTime = (float) firstNoteTime;
 
-        // Create rotation points for each note block, adjusting for the first note offset
         for (NoteBlockTiming timing : sortedTimings) {
             Vec3d blockCenter = Vec3d.ofCenter(timing.blockPos());
             Angle angle = Angle.lookAt(playerEyePos, blockCenter);
@@ -133,50 +122,32 @@ public class RotationController {
         cycleStartTime = System.currentTimeMillis();
     }
 
-    /**
-     * Sets up a continuous rotation trajectory based on note timing (with default tempo handling)
-     * @param player The player entity
-     * @param noteBlocks List of note blocks with their timing
-     */
     public void setupContinuousRotation(ClientPlayerEntity player, List<NoteBlockTiming> noteBlockTimings) {
-        setupContinuousRotation(player, noteBlockTimings, 10.0f); // Default tempo
+        setupContinuousRotation(player, noteBlockTimings, 10.0f);
     }
 
-    // Store the original first note time for synchronization
     private float originalFirstNoteTime = 0.0f;
 
-    /**
-     * Updates the continuous rotation based on absolute game time
-     * @param absoluteGameTime The absolute time in seconds since the game started
-     */
     public void updateContinuousRotation(float absoluteGameTime) {
         if (!isContinuousRotationActive || rotationTrajectory.isEmpty()) {
             return;
         }
 
-        // Calculate the time relative to the first note in the cycle
         float timeRelativeToFirstNote = absoluteGameTime - originalFirstNoteTime;
 
-        // Only update rotation if we're within the note timing range
         if (timeRelativeToFirstNote >= 0 && timeRelativeToFirstNote <= cycleDuration) {
-            // Calculate progress based on the time relative to the first note
             if (cycleDuration > 0) {
                 currentProgress = timeRelativeToFirstNote / cycleDuration;
             } else {
                 currentProgress = 0.0f;
             }
         } else if (timeRelativeToFirstNote > cycleDuration) {
-            // If we're past the last note, maintain the final rotation
             currentProgress = 1.0f;
         } else {
-            // If we're before the first note, maintain the initial rotation
             currentProgress = 0.0f;
         }
     }
 
-    /**
-     * Updates the continuous rotation based on current time
-     */
     public void updateContinuousRotation() {
         if (!isContinuousRotationActive || rotationTrajectory.isEmpty()) {
             return;
@@ -185,7 +156,6 @@ public class RotationController {
         long currentTime = System.currentTimeMillis();
         float elapsedSeconds = (currentTime - cycleStartTime) / 1000.0f;
 
-        // Calculate progress in the cycle (0.0 to 1.0)
         if (cycleDuration > 0) {
             currentProgress = (elapsedSeconds % cycleDuration) / cycleDuration;
         } else {
@@ -193,115 +163,79 @@ public class RotationController {
         }
     }
 
-    /**
-     * Updates the continuous rotation based on absolute game time with proper synchronization
-     * @param absoluteGameTime The absolute time in seconds since the game started
-     */
     public void updateContinuousRotationWithSync(float absoluteGameTime) {
         if (!isContinuousRotationActive || rotationTrajectory.isEmpty()) {
             return;
         }
 
-        // Calculate the time relative to the first note in the cycle
         float timeRelativeToFirstNote = absoluteGameTime - originalFirstNoteTime;
 
-        // Only update rotation if we're within the note timing range
         if (timeRelativeToFirstNote >= 0 && timeRelativeToFirstNote <= cycleDuration) {
-            // Calculate progress based on the time relative to the first note
             if (cycleDuration > 0) {
                 currentProgress = timeRelativeToFirstNote / cycleDuration;
             } else {
                 currentProgress = 0.0f;
             }
         } else if (timeRelativeToFirstNote > cycleDuration) {
-            // If we're past the last note, maintain the final rotation
             currentProgress = 1.0f;
         } else {
-            // If we're before the first note, maintain the initial rotation
             currentProgress = 0.0f;
         }
     }
 
-    /**
-     * Updates the continuous rotation for cyclic gameplay (repeating the same song pattern)
-     * @param absoluteGameTime The absolute time in seconds since the game started
-     */
     public void updateContinuousRotationForCyclic(float absoluteGameTime) {
         if (!isContinuousRotationActive || rotationTrajectory.isEmpty()) {
             return;
         }
 
-        // Calculate the time relative to the first note in the cycle
         float timeRelativeToFirstNote = absoluteGameTime - originalFirstNoteTime;
 
-        // Handle cyclic behavior - if we're before the first note, don't start rotation yet
         if (timeRelativeToFirstNote < 0) {
-            currentProgress = 0.0f; // Stay at initial position
+            currentProgress = 0.0f;
             return;
         }
 
-        // Calculate which cycle we're in and the position within that cycle
         if (cycleDuration > 0) {
-            // Use modulo to handle repeating cycles, but only after the first cycle starts
             float cyclePosition = timeRelativeToFirstNote % (cycleDuration);
 
-            // Calculate progress within the current cycle
             currentProgress = cyclePosition / cycleDuration;
         } else {
             currentProgress = 0.0f;
         }
     }
 
-    /**
-     * Updates the continuous rotation synchronized with actual gameplay timing
-     * @param absoluteGameTime The absolute time in seconds since the game started
-     * @param noteFallTime The time it takes for a note to fall from top to hit zone
-     */
     public void updateContinuousRotationForGameplay(float absoluteGameTime, float noteFallTime) {
         if (!isContinuousRotationActive || rotationTrajectory.isEmpty()) {
             return;
         }
 
-        // Adjust the game time to account for the time it takes for notes to fall
-        // The rotation should be synchronized with when notes reach the hit zone, not when they appear
         float adjustedGameTime = absoluteGameTime - noteFallTime;
 
-        // Calculate the time relative to the first note in the cycle
         float timeRelativeToFirstNote = adjustedGameTime - originalFirstNoteTime;
 
-        // Handle cyclic behavior - if we're before the first note, don't start rotation yet
         if (timeRelativeToFirstNote < 0) {
-            currentProgress = 0.0f; // Stay at initial position
+            currentProgress = 0.0f;
             return;
         }
 
-        // Calculate which cycle we're in and the position within that cycle
         if (cycleDuration > 0) {
-            // Calculate which specific cycle we're in
             int currentCycle = (int) (timeRelativeToFirstNote / cycleDuration);
 
-            // Calculate position within the current cycle
             float cyclePosition = timeRelativeToFirstNote - (currentCycle * cycleDuration);
 
-            // Calculate progress within the current cycle (0.0 to 1.0)
             currentProgress = Math.max(0.0f, Math.min(1.0f, cyclePosition / cycleDuration));
         } else {
             currentProgress = 0.0f;
         }
     }
 
-    /**
-     * Gets the interpolated angle based on current progress through the trajectory
-     */
     private Angle getInterpolatedAngle() {
         if (rotationTrajectory.isEmpty()) {
             return null;
         }
 
-        // Calculate the absolute time in the cycle
         float absoluteTime = currentProgress * cycleDuration;
 
-        // Find the two points to interpolate between
         RotationPoint before = null;
         RotationPoint after = null;
 
@@ -315,7 +249,6 @@ public class RotationController {
             }
         }
 
-        // If we're past the last point, use the last point
         if (before == null) {
             return rotationTrajectory.get(0).angle();
         }
@@ -324,7 +257,6 @@ public class RotationController {
             return before.angle();
         }
 
-        // Interpolate between the two points
         float timeDiff = after.time() - before.time();
         if (timeDiff <= 0) {
             return before.angle();
@@ -335,18 +267,13 @@ public class RotationController {
         Angle beforeAngle = before.angle();
         Angle afterAngle = after.angle();
 
-        // Interpolate yaw and pitch separately
         float interpolatedYaw = interpolateAngle(beforeAngle.getYaw(), afterAngle.getYaw(), factor);
         float interpolatedPitch = interpolateAngle(beforeAngle.getPitch(), afterAngle.getPitch(), factor);
 
         return new Angle(interpolatedYaw, interpolatedPitch);
     }
 
-    /**
-     * Interpolates between two angles, handling angle wrapping for yaw
-     */
     private float interpolateAngle(float start, float end, float factor) {
-        // Handle yaw wrapping (angles can go beyond 360 or below 0)
         float delta = MathHelper.wrapDegrees(end - start);
         return start + delta * factor;
     }
@@ -556,7 +483,6 @@ public class RotationController {
         return cycleDuration;
     }
 
-    // Records for trajectory management
     public record NoteBlockTiming(BlockPos blockPos, double timeOffset) {}
     private record RotationPoint(float time, Angle angle) {}
 

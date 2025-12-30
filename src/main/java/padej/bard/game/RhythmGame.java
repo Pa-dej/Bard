@@ -90,7 +90,6 @@ public class RhythmGame {
                 throw new RuntimeException("Недостаточно подходящих нотных блоков для воспроизведения песни!");
             }
 
-            // Set up continuous rotation for the song
             if (songName != null) {
                 noteBlockManager.setupContinuousRotationForSong(songName, this.laneCount);
             }
@@ -142,7 +141,6 @@ public class RhythmGame {
                 throw new RuntimeException("Недостаточно подходящих нотных блоков для воспроизведения песни!");
             }
 
-            // Set up continuous rotation for the song
             if (songName != null) {
                 noteBlockManager.setupContinuousRotationForSong(songName, this.laneCount);
             }
@@ -235,15 +233,12 @@ public class RhythmGame {
             autoHitNotes(currentTime);
         }
 
-        // Update continuous rotation if in server mode
         if (serverMode && noteBlockManager != null) {
-            // Calculate the elapsed time since the game started
             float elapsedSeconds = (currentTime - gameStartTime) / 1000.0f;
 
-            // Calculate the time it takes for a note to fall from top to hit zone
             float noteSpeed = getCurrentNoteSpeed();
-            float distanceToHitZone = 500.0f; // Notes fall from y=-50 to hit zone at y=450 (500px total)
-            float noteFallTime = distanceToHitZone / noteSpeed; // Time in seconds
+            float distanceToHitZone = 500.0f;
+            float noteFallTime = distanceToHitZone / noteSpeed;
 
             noteBlockManager.updateContinuousRotationForGameplay(elapsedSeconds, noteFallTime);
         }
@@ -576,11 +571,8 @@ public class RhythmGame {
 
     private void playNoteSound(Note note) {
         if (serverMode && noteBlockManager != null) {
-            // With continuous rotation, we just trigger the note block without additional rotation
-            // The player's view is already continuously moving along the trajectory
             MinecraftClient client = MinecraftClient.getInstance();
             if (client.player != null) {
-                // Find the best matching block for this note and trigger it
                 padej.bard.noteblock.NoteBlockManager.NoteBlockInfo blockInfo = noteBlockManager.findBestMatchingBlock(note);
                 if (blockInfo != null) {
                     padej.bard.noteblock.util.NoteBlockUtils.clickNoteBlockImproved(client, blockInfo.getPos());
@@ -618,10 +610,8 @@ public class RhythmGame {
     private void playDefaultNoteSound(Note.NoteType noteType, float volume) {
         if (serverMode && noteBlockManager != null) {
             Note tempNote = new Note(noteType, System.currentTimeMillis(), 0);
-            // With continuous rotation, we just trigger the note block without additional rotation
             MinecraftClient client = MinecraftClient.getInstance();
             if (client.player != null) {
-                // Find the best matching block for this note and trigger it
                 padej.bard.noteblock.NoteBlockManager.NoteBlockInfo blockInfo = noteBlockManager.findBestMatchingBlock(tempNote);
                 if (blockInfo != null) {
                     padej.bard.noteblock.util.NoteBlockUtils.clickNoteBlockImproved(client, blockInfo.getPos());
@@ -808,23 +798,16 @@ public class RhythmGame {
         long currentTime = System.currentTimeMillis();
         startNewSongCycle(currentTime, true);
 
-        // Reset the rotation system when restarting the cycle
         if (serverMode && noteBlockManager != null) {
-            // Re-setup the rotation for the new cycle to ensure proper synchronization
             try {
-                // Use reflection to reset the rotation controller
                 java.lang.reflect.Field rotationControllerField =
                     padej.bard.noteblock.NoteBlockManager.class.getDeclaredField("rotationController");
                 rotationControllerField.setAccessible(true);
                 padej.bard.noteblock.rotation.RotationController rotationController =
                     (padej.bard.noteblock.rotation.RotationController) rotationControllerField.get(noteBlockManager);
 
-                // Reset the controller to start fresh with the new cycle
                 rotationController.reset();
 
-                // Since we don't have access to the original song name in RhythmGame,
-                // we'll just reset the rotation timing to match the new cycle start
-                // The rotation will resynchronize based on the new game start time
             } catch (Exception e) {
                 System.out.println("DEBUG: Error resetting rotation on cycle restart: " + e.getMessage());
             }

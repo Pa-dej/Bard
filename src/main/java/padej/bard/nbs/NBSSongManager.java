@@ -2,8 +2,6 @@ package padej.bard.nbs;
 
 import net.minecraft.client.MinecraftClient;
 import padej.bard.game.NBSNotePattern;
-import padej.bard.game.Note;
-import padej.bard.game.NotePattern;
 
 import java.io.File;
 import java.io.IOException;
@@ -15,7 +13,7 @@ import java.util.Map;
 public class NBSSongManager {
     private static final String SONGS_FOLDER = "bard_songs";
     private static final Map<String, NBSSong> loadedSongs = new HashMap<>();
-    private static final Map<String, List<NotePattern>> songPatterns = new HashMap<>();
+    private static final Map<String, List<NBSNotePattern>> songPatterns = new HashMap<>();
     private static final Map<String, Long> fileTimestamps = new HashMap<>();
 
     public static File getSongsFolder() {
@@ -72,7 +70,7 @@ public class NBSSongManager {
     public static List<NBSNotePattern> getNBSSongPatterns(String songName, int laneCount) throws IOException {
         String cacheKey = songName + "_nbs_" + laneCount;
         if (songPatterns.containsKey(cacheKey)) {
-            return convertToNBSPatterns(songPatterns.get(cacheKey));
+            return songPatterns.get(cacheKey);
         }
 
         NBSSong song = loadSong(songName);
@@ -81,6 +79,8 @@ public class NBSSongManager {
 
         NBSNotePattern singlePattern = createOrderedNBSPattern(song, laneCount);
         nbsPatterns.add(singlePattern);
+        
+        songPatterns.put(cacheKey, nbsPatterns);
         return nbsPatterns;
     }
     
@@ -95,40 +95,16 @@ public class NBSSongManager {
         for (NBSNote nbsNote : song.notes()) {
             float exactTimeOffset = nbsNote.tick() / originalTempo;
 
-            Note.NoteType gameNoteType = distributor.assignLane(nbsNote, exactTimeOffset, laneCount);
+            int lane = distributor.assignLane(nbsNote, exactTimeOffset, laneCount);
 
-            pattern.addNote(gameNoteType, exactTimeOffset,
+            pattern.addNote(lane, exactTimeOffset,
                           nbsNote.instrument(), nbsNote.key(), nbsNote.pitch());
         }
         
         return pattern;
     }
     
-    private static Note.NoteType convertToGameNoteType(NBSNote nbsNote, int laneCount) {
-        int key = nbsNote.key();
 
-        int lane = key % laneCount;
-        
-        if (laneCount == 4) {
-            return switch (lane) {
-                case 0 -> Note.NoteType.X;
-                case 1 -> Note.NoteType.C;
-                case 2 -> Note.NoteType.M;
-                case 3 -> Note.NoteType.COMMA;
-                default -> Note.NoteType.X;
-            };
-        } else {
-            return switch (lane) {
-                case 0 -> Note.NoteType.Z;
-                case 1 -> Note.NoteType.X;
-                case 2 -> Note.NoteType.C;
-                case 3 -> Note.NoteType.M;
-                case 4 -> Note.NoteType.COMMA;
-                case 5 -> Note.NoteType.PERIOD;
-                default -> Note.NoteType.Z;
-            };
-        }
-    }
     
     private static class SmartLaneDistributor {
         private final Map<Integer, Float> laneLastNoteTime;
@@ -146,7 +122,7 @@ public class NBSSongManager {
             }
         }
         
-        public Note.NoteType assignLane(NBSNote nbsNote, float timeOffset, int laneCount) {
+        public int assignLane(NBSNote nbsNote, float timeOffset, int laneCount) {
             int key = nbsNote.key();
             String keyStr = String.valueOf(key);
 
@@ -171,7 +147,7 @@ public class NBSSongManager {
             laneLastNoteTime.put(assignedLane, timeOffset);
             laneUsageCount[assignedLane]++;
 
-            return laneIndexToNoteType(assignedLane, laneCount);
+            return assignedLane;
         }
         
         private int findAlternativeLane(float timeOffset, int preferredLane, int laneCount) {
@@ -218,27 +194,7 @@ public class NBSSongManager {
             return order;
         }
         
-        private Note.NoteType laneIndexToNoteType(int laneIndex, int laneCount) {
-            if (laneCount == 4) {
-                return switch (laneIndex) {
-                    case 0 -> Note.NoteType.X;
-                    case 1 -> Note.NoteType.C;
-                    case 2 -> Note.NoteType.M;
-                    case 3 -> Note.NoteType.COMMA;
-                    default -> Note.NoteType.X;
-                };
-            } else {
-                return switch (laneIndex) {
-                    case 0 -> Note.NoteType.Z;
-                    case 1 -> Note.NoteType.X;
-                    case 2 -> Note.NoteType.C;
-                    case 3 -> Note.NoteType.M;
-                    case 4 -> Note.NoteType.COMMA;
-                    case 5 -> Note.NoteType.PERIOD;
-                    default -> Note.NoteType.Z;
-                };
-            }
-        }
+
         
         public String getDistributionStats() {
             StringBuilder stats = new StringBuilder();
@@ -250,9 +206,7 @@ public class NBSSongManager {
         }
     }
     
-    private static List<NBSNotePattern> convertToNBSPatterns(List<NotePattern> regularPatterns) {
-        return new ArrayList<>();
-    }
+
     
     public static List<String> getAvailableSongs() {
         List<String> songs = new ArrayList<>();

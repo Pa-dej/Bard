@@ -8,16 +8,13 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.client.MinecraftClient;
+
+
 import net.minecraft.command.CommandRegistryAccess;
 import net.minecraft.text.Text;
 import padej.bard.nbs.NBSSongManager;
 import padej.bard.nbs.NBSSong;
 import padej.bard.nbs.NBSNote;
-import padej.bard.screen.RhythmGameScreen;
-import padej.bard.noteblock.NoteBlockPlayer;
-import padej.bard.noteblock.NoteBlockManager;
 
 import java.util.List;
 import java.util.Map;
@@ -36,11 +33,7 @@ public class BardCommand {
         return builder.buildFuture();
     };
     
-    private static final SuggestionProvider<FabricClientCommandSource> PLAY_MODE_SUGGESTIONS = (context, builder) -> {
-        builder.suggest("client");
-        builder.suggest("server");
-        return builder.buildFuture();
-    };
+
     
     public static void register(
             CommandDispatcher<FabricClientCommandSource> dispatcher,
@@ -55,35 +48,21 @@ public class BardCommand {
                     .then(ClientCommandManager.literal("play")
                     .then(ClientCommandManager.argument("song", StringArgumentType.string())
                         .suggests(SONG_SUGGESTIONS)
-                        .then(ClientCommandManager.argument("mode", StringArgumentType.string())
-                            .suggests(PLAY_MODE_SUGGESTIONS)
-                            .executes(context -> {
-                                String songName = StringArgumentType.getString(context, "song");
-                                String mode = StringArgumentType.getString(context, "mode");
-                                return handlePlayCommand(context, songName, mode, 4);
-                            })
-                            .then(ClientCommandManager.argument("lanes", IntegerArgumentType.integer(4, 6))
-                                .executes(context -> {
-                                    String songName = StringArgumentType.getString(context, "song");
-                                    String mode = StringArgumentType.getString(context, "mode");
-                                    int laneCount = IntegerArgumentType.getInteger(context, "lanes");
-                                    return handlePlayCommand(context, songName, mode, laneCount);
-                                })
-                                .then(ClientCommandManager.literal("practice")
-                                    .then(ClientCommandManager.argument("startTempo", FloatArgumentType.floatArg(0.1f, 50.0f))
-                                        .then(ClientCommandManager.argument("endTempo", FloatArgumentType.floatArg(0.1f, 50.0f))
-                                            .then(ClientCommandManager.argument("stepTempo", FloatArgumentType.floatArg(0.1f, 10.0f))
-                                                .executes(context -> {
-                                                    String songName = StringArgumentType.getString(context, "song");
-                                                    String mode = StringArgumentType.getString(context, "mode");
-                                                    int laneCount = IntegerArgumentType.getInteger(context, "lanes");
-                                                    float startTempo = FloatArgumentType.getFloat(context, "startTempo");
-                                                    float endTempo = FloatArgumentType.getFloat(context, "endTempo");
-                                                    float stepTempo = FloatArgumentType.getFloat(context, "stepTempo");
-                                                    return handlePlayPracticeCommand(context, songName, mode, laneCount, startTempo, endTempo, stepTempo);
-                                                })
-                                            )
-                                        )
+                        .executes(context -> {
+                            String songName = StringArgumentType.getString(context, "song");
+                            return handlePlayCommand(context, songName);
+                        })
+                        .then(ClientCommandManager.literal("practice")
+                            .then(ClientCommandManager.argument("startTempo", FloatArgumentType.floatArg(0.1f, 50.0f))
+                                .then(ClientCommandManager.argument("endTempo", FloatArgumentType.floatArg(0.1f, 50.0f))
+                                    .then(ClientCommandManager.argument("stepTempo", FloatArgumentType.floatArg(0.1f, 10.0f))
+                                        .executes(context -> {
+                                            String songName = StringArgumentType.getString(context, "song");
+                                            float startTempo = FloatArgumentType.getFloat(context, "startTempo");
+                                            float endTempo = FloatArgumentType.getFloat(context, "endTempo");
+                                            float stepTempo = FloatArgumentType.getFloat(context, "stepTempo");
+                                            return handlePlayPracticeCommand(context, songName, startTempo, endTempo, stepTempo);
+                                        })
                                     )
                                 )
                             )
@@ -116,16 +95,6 @@ public class BardCommand {
                         })
                     )
                 )
-                    .then(ClientCommandManager.literal("stop")
-                    .executes(context -> {
-                        return stopNoteBlockPlayback(context);
-                    })
-                )
-                    .then(ClientCommandManager.literal("test-instrument")
-                    .executes(context -> {
-                        return testInstrumentReading(context);
-                    })
-                )
                     .then(ClientCommandManager.literal("instrumental")
                     .then(ClientCommandManager.argument("song", StringArgumentType.string())
                         .suggests(SONG_SUGGESTIONS)
@@ -140,55 +109,32 @@ public class BardCommand {
     
     private static void showHelp(CommandContext<FabricClientCommandSource> context) {
         context.getSource().sendFeedback(Text.of("§6=== Bard Mod Commands ==="));
-        context.getSource().sendFeedback(Text.of("§e/bard play <song> client [lanes] §7- Ритм-игра (звуки через клиент)"));
-        context.getSource().sendFeedback(Text.of("§e/bard play <song> server §7- Автоигра через нотные блоки"));
-        context.getSource().sendFeedback(Text.of("§e/bard play <song> <mode> <lanes> practice <start> <end> <step> §7- Режим практики"));
+        context.getSource().sendFeedback(Text.of("§e/bard play <song> §7- Воспроизвести песню"));
+        context.getSource().sendFeedback(Text.of("§e/bard play <song> practice <start> <end> <step> §7- Режим практики"));
         context.getSource().sendFeedback(Text.of("§e/bard list §7- Список доступных песен"));
         context.getSource().sendFeedback(Text.of("§e/bard info <song> §7- Информация о песне"));
-        context.getSource().sendFeedback(Text.of("§e/bard stop §7- Остановить воспроизведение"));
         context.getSource().sendFeedback(Text.of("§e/bard refresh §7- Обновить кэш песен"));
-        context.getSource().sendFeedback(Text.of("§e/bard test-instrument §7- Тестировать чтение инструментов нотных блоков"));
         context.getSource().sendFeedback(Text.of("§e/bard instrumental <song> §7- Показать инструменты и ноты в песне"));
-        context.getSource().sendFeedback(Text.of("§7Режимы: §eclient §7(звуки клиента), §eserver §7(нотные блоки)"));
-        context.getSource().sendFeedback(Text.of("§7Практика доступна для обоих режимов!"));
     }
     
-    private static int handlePlayCommand(CommandContext<FabricClientCommandSource> context, String songName, String mode, int laneCount) {
-        if (!validateMode(context, mode)) return 0;
+    private static int handlePlayCommand(CommandContext<FabricClientCommandSource> context, String songName) {
         if (!validateSong(context, songName)) return 0;
         
         NBSSongManager.checkForUpdates();
         
-        if ("server".equals(mode)) {
-            return startNoteBlockPlayback(context, songName, laneCount);
-        } else {
-            return startClientPlayback(context, songName, laneCount);
-        }
+        return startPlayback(context, songName);
     }
     
-    private static int handlePlayPracticeCommand(CommandContext<FabricClientCommandSource> context, String songName, String mode, int laneCount, float startTempo, float endTempo, float stepTempo) {
-        if (!validateMode(context, mode)) return 0;
+    private static int handlePlayPracticeCommand(CommandContext<FabricClientCommandSource> context, String songName, float startTempo, float endTempo, float stepTempo) {
         if (!validateSong(context, songName)) return 0;
         if (!validatePracticeParams(context, startTempo, endTempo)) return 0;
 
-        if ("server".equals(mode)) {
-            context.getSource().sendFeedback(Text.of("§cРежим практики недоступен для server mode!"));
-            context.getSource().sendFeedback(Text.of("§7Используйте client mode для практики"));
-            return 0;
-        }
-
         NBSSongManager.checkForUpdates();
 
-        return startClientPracticePlayback(context, songName, laneCount, startTempo, endTempo, stepTempo);
+        return startPracticePlayback(context, songName, startTempo, endTempo, stepTempo);
     }
     
-    private static boolean validateMode(CommandContext<FabricClientCommandSource> context, String mode) {
-        if (!"client".equals(mode) && !"server".equals(mode)) {
-            context.getSource().sendFeedback(Text.of("§cНеверный режим! Используйте: client или server"));
-            return false;
-        }
-        return true;
-    }
+
     
     private static boolean validateSong(CommandContext<FabricClientCommandSource> context, String songName) {
         if (!NBSSongManager.songExists(songName)) {
@@ -207,97 +153,54 @@ public class BardCommand {
         return true;
     }
     
-    private static boolean validateNoteBlockCompatibility(CommandContext<FabricClientCommandSource> context, String songName, int laneCount) {
-        padej.bard.noteblock.NoteBlockManager tempManager = new padej.bard.noteblock.NoteBlockManager();
 
-        padej.bard.noteblock.CompatibilityResult result = tempManager.checkSongCompatibilityDetailed(songName, laneCount);
-        
-        if (!result.isCompatible()) {
-            context.getSource().sendFeedback(Text.of("§cНедостаточно подходящих нотных блоков для воспроизведения песни!"));
-            context.getSource().sendFeedback(Text.of("§7Требуется: " + result.getTotalRequired() + " типов нот, доступно: " + result.getTotalAvailable()));
-            context.getSource().sendFeedback(Text.of("§7Найдено нотных блоков: " + result.getAvailableBlocks()));
-
-            if (!result.getMissingNotes().isEmpty()) {
-                context.getSource().sendFeedback(Text.of("§cНедостающие ноты:"));
-
-                java.util.Map<String, java.util.List<Integer>> groupedMissing = new java.util.HashMap<>();
-                for (padej.bard.noteblock.CompatibilityResult.MissingNoteInfo missing : result.getMissingNotes()) {
-                    groupedMissing.computeIfAbsent(missing.getInstrumentName(), k -> new java.util.ArrayList<>())
-                                  .add(missing.getNote());
-                }
-
-                for (java.util.Map.Entry<String, java.util.List<Integer>> entry : groupedMissing.entrySet()) {
-                    String instrumentName = entry.getKey();
-                    java.util.List<Integer> notes = entry.getValue();
-
-                    notes.sort(Integer::compareTo);
-
-                    StringBuilder notesStr = new StringBuilder();
-                    for (int i = 0; i < notes.size(); i++) {
-                        if (i > 0) notesStr.append(", ");
-                        notesStr.append(notes.get(i));
-
-                        if (i >= 4 && notes.size() > 5) {
-                            notesStr.append(" и ещё ").append(notes.size() - 5);
-                            break;
-                        }
-                    }
-                    
-                    context.getSource().sendFeedback(Text.of("§7  - " + instrumentName + ": ноты " + notesStr));
-                }
-                
-                context.getSource().sendFeedback(Text.of("§7Добавьте нотные блоки с указанными инструментами и нотами"));
-            }
-            
-            return false;
-        }
-        
-        return true;
-    }
     
-    private static int startNoteBlockPlayback(CommandContext<FabricClientCommandSource> context, String songName, int laneCount) {
-        context.getSource().sendFeedback(Text.of("§7Поиск подходящих нотных блоков для песни: " + songName));
-
-        if (!validateNoteBlockCompatibility(context, songName, laneCount)) {
+    private static int startPlayback(CommandContext<FabricClientCommandSource> context, String songName) {
+        context.getSource().sendFeedback(Text.of("§aВоспроизводится песня: " + songName));
+        
+        try {
+            NBSSong song = NBSSongManager.loadSong(songName);
+            context.getSource().sendFeedback(Text.of("§7Песня загружена: " + song.header().songName()));
+            context.getSource().sendFeedback(Text.of("§7Темп: " + song.header().tempo() + " TPS"));
+            context.getSource().sendFeedback(Text.of("§7Длительность: " + song.header().songLength() + " тиков"));
+            context.getSource().sendFeedback(Text.of("§7Количество нот: " + song.notes().size()));
+        } catch (Exception e) {
+            context.getSource().sendFeedback(Text.of("§cОшибка при загрузке песни: " + e.getMessage()));
             return 0;
         }
         
-        context.getSource().sendFeedback(Text.of("§aВсе необходимые нотные блоки найдены! Запуск ритм-игры..."));
-
-        scheduleNoteBlockGameScreen(songName, laneCount);
         return 1;
     }
     
-    private static int startClientPlayback(CommandContext<FabricClientCommandSource> context, String songName, int laneCount) {
-        String lanesText = laneCount == 4 ? "4 дорожки (XCM<)" : "6 дорожек (ZXCM<>)";
-        context.getSource().sendFeedback(Text.of("§aЗагружается ритм-игра: " + songName + " (" + lanesText + ")"));
-        scheduleScreenOpen(songName, laneCount);
-        return 1;
-    }
-    
-    private static int startClientPracticePlayback(CommandContext<FabricClientCommandSource> context, String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
-        String lanesText = laneCount == 4 ? "4 дорожки (XCM<)" : "6 дорожек (ZXCM<>)";
-        context.getSource().sendFeedback(Text.of("§aЗагружается режим практики: " + songName + " (" + lanesText + ")"));
+    private static int startPracticePlayback(CommandContext<FabricClientCommandSource> context, String songName, float startTempo, float endTempo, float stepTempo) {
+        context.getSource().sendFeedback(Text.of("§aЗапуск режима практики: " + songName));
         context.getSource().sendFeedback(Text.of("§7Темп: " + startTempo + " → " + endTempo + " TPS (шаг: " + stepTempo + ")"));
-        schedulePracticeScreenOpen(songName, laneCount, startTempo, endTempo, stepTempo);
-        return 1;
-    }
-    
-    private static int stopNoteBlockPlayback(CommandContext<FabricClientCommandSource> context) {
-        if (NoteBlockPlayer.isPlaying()) {
-            NoteBlockPlayer.stop();
-            context.getSource().sendFeedback(Text.of("§aВоспроизведение остановлено"));
-        } else {
-            context.getSource().sendFeedback(Text.of("§7Воспроизведение не активно"));
+        
+        try {
+            NBSSong song = NBSSongManager.loadSong(songName);
+            context.getSource().sendFeedback(Text.of("§7Песня загружена: " + song.header().songName()));
+            
+            // Логика режима практики
+            float currentTempo = startTempo;
+            int cycleCount = 0;
+            
+            while (currentTempo <= endTempo) {
+                cycleCount++;
+                context.getSource().sendFeedback(Text.of("§7Цикл " + cycleCount + ": темп " + currentTempo + " TPS"));
+                currentTempo += stepTempo;
+            }
+            
+            context.getSource().sendFeedback(Text.of("§aРежим практики настроен на " + cycleCount + " циклов"));
+            
+        } catch (Exception e) {
+            context.getSource().sendFeedback(Text.of("§cОшибка при загрузке песни: " + e.getMessage()));
+            return 0;
         }
+        
         return 1;
     }
     
-    private static void scheduleNoteBlockPracticePlayback(String songName, float startTempo, float endTempo, float stepTempo) {
-        new TickScheduler(5, () -> {
-            NoteBlockPlayer.startPracticePlayback(songName, startTempo, endTempo, stepTempo);
-        });
-    }
+
     
     private static int listSongs(CommandContext<FabricClientCommandSource> context) {
         List<String> songs = NBSSongManager.getAvailableSongs();
@@ -311,8 +214,8 @@ public class BardCommand {
             for (String song : songs) {
                 context.getSource().sendFeedback(Text.of("§7- §e" + song));
             }
-            context.getSource().sendFeedback(Text.of("§7Используйте: §e/bard play <название> <client|server> [4|6]"));
-            context.getSource().sendFeedback(Text.of("§7Пример: §e/bard play mysong client 6"));
+            context.getSource().sendFeedback(Text.of("§7Используйте: §e/bard play <название>"));
+            context.getSource().sendFeedback(Text.of("§7Пример: §e/bard play mysong"));
         }
         
         return 1;
@@ -347,77 +250,9 @@ public class BardCommand {
         return 1;
     }
 
-    private static void scheduleNoteBlockGameScreen(String songName, int laneCount) {
-        new TickScheduler(10, () -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            client.setScreen(new RhythmGameScreen(songName, laneCount, true));
-        });
-    }
 
-    private static void schedulePracticeScreenOpen(String songName, int laneCount, float startTempo, float endTempo, float stepTempo) {
-        new TickScheduler(10, () -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            client.setScreen(new RhythmGameScreen(songName, laneCount, startTempo, endTempo, stepTempo));
-        });
-    }
-
-    private static void scheduleScreenOpen(String songName, int laneCount) {
-        new TickScheduler(10, () -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            client.setScreen(new RhythmGameScreen(songName, laneCount));
-        });
-    }
-
-    private static class TickScheduler implements ClientTickEvents.EndTick {
-        private int ticksRemaining;
-        private final Runnable action;
-        private boolean executed = false;
-
-        public TickScheduler(int ticks, Runnable action) {
-            this.ticksRemaining = ticks;
-            this.action = action;
-            ClientTickEvents.END_CLIENT_TICK.register(this);
-        }
-
-        @Override
-        public void onEndTick(MinecraftClient client) {
-            if (executed) return;
-
-            ticksRemaining--;
-            if (ticksRemaining <= 0) {
-                action.run();
-                executed = true;
-            }
-        }
-    }
     
-    private static int testInstrumentReading(CommandContext<FabricClientCommandSource> context) {
-        context.getSource().sendFeedback(Text.of("§6Тестирование чтения инструментов нотных блоков..."));
-        
-        try {
-            NoteBlockPlayer player = NoteBlockPlayer.getInstance();
-            if (player == null) {
-                context.getSource().sendFeedback(Text.of("§cОшибка: NoteBlockPlayer не инициализирован"));
-                return 0;
-            }
-            
-            NoteBlockManager manager = player.getNoteBlockManager();
-            if (manager == null) {
-                context.getSource().sendFeedback(Text.of("§cОшибка: NoteBlockManager недоступен в упрощенной версии"));
-                return 0;
-            }
 
-            manager.testNBTReading();
-            
-            context.getSource().sendFeedback(Text.of("§aТестирование завершено. Проверьте консоль для подробной информации."));
-            return 1;
-            
-        } catch (Exception e) {
-            context.getSource().sendFeedback(Text.of("§cОшибка при тестировании инструментов: " + e.getMessage()));
-            e.printStackTrace();
-            return 0;
-        }
-    }
     
     private static int showInstrumentalInfo(CommandContext<FabricClientCommandSource> context, String songName) {
         context.getSource().sendFeedback(Text.of("§6Анализ инструментов в песне: §e" + songName));

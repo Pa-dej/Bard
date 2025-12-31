@@ -17,8 +17,8 @@ public class NBSNotePattern {
         this.notes = new ArrayList<>();
     }
     
-    public void addNote(Note.NoteType type, float timeOffset, int nbsInstrument, int nbsKey, int nbsPitch) {
-        notes.add(new NBSPatternNote(type, timeOffset, nbsInstrument, nbsKey, nbsPitch));
+    public void addNote(int lane, float timeOffset, int nbsInstrument, int nbsKey, int nbsPitch) {
+        notes.add(new NBSPatternNote(lane, timeOffset, nbsInstrument, nbsKey, nbsPitch));
     }
     
     public List<NBSPatternNote> getNotes() {
@@ -41,11 +41,11 @@ public class NBSNotePattern {
 
         for (NBSNote nbsNote : song.notes()) {
             if (nbsNote.tick() >= startTick && nbsNote.tick() < endTick) {
-                Note.NoteType gameNoteType = convertToGameNoteType(nbsNote, laneCount);
+                int lane = convertToLane(nbsNote, laneCount);
 
                 float exactTimeOffset = (nbsNote.tick() - startTick) / originalTempo;
 
-                pattern.addNote(gameNoteType, exactTimeOffset,
+                pattern.addNote(lane, exactTimeOffset,
                               nbsNote.instrument(), nbsNote.key(), nbsNote.pitch());
             }
         }
@@ -71,11 +71,11 @@ public class NBSNotePattern {
             }
 
             if (notesInCurrentSecond < maxNotesPerSecond) {
-                Note.NoteType gameNoteType = convertToGameNoteType(nbsNote, laneCount);
+                int lane = convertToLane(nbsNote, laneCount);
 
                 float exactTimeOffset = nbsNote.tick() / originalTempo;
 
-                pattern.addNote(gameNoteType, exactTimeOffset,
+                pattern.addNote(lane, exactTimeOffset,
                               nbsNote.instrument(), nbsNote.key(), nbsNote.pitch());
                 notesInCurrentSecond++;
             }
@@ -84,48 +84,27 @@ public class NBSNotePattern {
         return pattern;
     }
     
-    private static Note.NoteType convertToGameNoteType(NBSNote nbsNote, int laneCount) {
+    private static int convertToLane(NBSNote nbsNote, int laneCount) {
         int key = nbsNote.key();
-
-        int lane = key % laneCount;
-        
-        if (laneCount == 4) {
-            return switch (lane) {
-                case 0 -> Note.NoteType.X;
-                case 1 -> Note.NoteType.C;
-                case 2 -> Note.NoteType.M;
-                case 3 -> Note.NoteType.COMMA;
-                default -> Note.NoteType.X;
-            };
-        } else {
-            return switch (lane) {
-                case 0 -> Note.NoteType.Z;
-                case 1 -> Note.NoteType.X;
-                case 2 -> Note.NoteType.C;
-                case 3 -> Note.NoteType.M;
-                case 4 -> Note.NoteType.COMMA;
-                case 5 -> Note.NoteType.PERIOD;
-                default -> Note.NoteType.Z;
-            };
-        }
+        return key % laneCount;
     }
     
     public static class NBSPatternNote {
-        private final Note.NoteType type;
+        private final int lane;
         private final float timeOffset;
         private final int nbsInstrument;
         private final int nbsKey;
         private final int nbsPitch;
         
-        public NBSPatternNote(Note.NoteType type, float timeOffset, int nbsInstrument, int nbsKey, int nbsPitch) {
-            this.type = type;
+        public NBSPatternNote(int lane, float timeOffset, int nbsInstrument, int nbsKey, int nbsPitch) {
+            this.lane = lane;
             this.timeOffset = timeOffset;
             this.nbsInstrument = nbsInstrument;
             this.nbsKey = nbsKey;
             this.nbsPitch = nbsPitch;
         }
         
-        public Note.NoteType getType() { return type; }
+        public int getLane() { return lane; }
         public float getTimeOffset() { return timeOffset; }
         public int getNbsInstrument() { return nbsInstrument; }
         public int getNbsKey() { return nbsKey; }

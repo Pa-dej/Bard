@@ -53,8 +53,8 @@ public class BezierCurve {
         // Вычисляем кривую Безье
         float result = cubicBezier(t, 0, normalizedAngle1, normalizedAngle2, normalizedAngle3);
 
-        // Возвращаем результат относительно начального угла
-        return angle0 + result;
+        // Возвращаем результат относительно начального угла с нормализацией
+        return MathHelper.wrapDegrees(angle0 + result);
     }
 
     /**

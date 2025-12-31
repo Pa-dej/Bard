@@ -272,6 +272,12 @@ public class NoteBlockPlayer implements ClientTickEvents.EndTick {
         }
 
         if (NoteBlockUtils.canInteractWith(client.player, blockInfo.pos(), MAX_REACH_DISTANCE)) {
+            // ВАЖНО: Сначала поворачиваемся к блоку БЕЗ cooldown, потом кликаем
+            // rotateToBlockForClick отправляет rotation пакет без проверки cooldown
+            // Это предотвращает ошибку RotationBreak от Grim
+            rotationController.rotateToBlockForClick(client, client.player, blockInfo.pos());
+
+            // Клик по блоку
             NoteBlockUtils.clickNoteBlockImproved(client, blockInfo.pos());
         }
     }

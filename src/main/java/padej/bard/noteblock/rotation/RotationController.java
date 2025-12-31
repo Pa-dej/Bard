@@ -396,8 +396,8 @@ public class RotationController {
             client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
                 angle.getYaw(),
                 angle.getPitch(),
-                true,
-                    false
+                client.player.isOnGround(),
+                client.player.horizontalCollision
             ));
 
             client.executeSync(() -> {
@@ -461,6 +461,49 @@ public class RotationController {
         }
 
         return false;
+    }
+
+    /**
+     * Поворачивается к блоку и отправляет пакет rotation БЕЗ cooldown.
+     * Используется перед кликом по блоку для предотвращения RotationBreak от античита.
+     */
+    public boolean rotateToBlockForClick(MinecraftClient client, ClientPlayerEntity player, BlockPos blockPos) {
+        if (client.getNetworkHandler() == null || player == null) {
+            return false;
+        }
+
+        Angle targetAngle = calculateRotationToBlock(player, blockPos);
+        setRotation(targetAngle);
+        updateRotation(true);
+
+        if (currentRotation == null) {
+            return false;
+        }
+
+        // ВАЖНО: Устанавливаем rotation локально ПЕРЕД отправкой пакета
+        player.setYaw(currentRotation.getYaw());
+        player.setPitch(currentRotation.getPitch());
+
+        // Отправляем Full пакет с позицией и rotation для лучшей синхронизации
+        try {
+            client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.Full(
+                player.getX(),
+                player.getY(),
+                player.getZ(),
+                currentRotation.getYaw(),
+                currentRotation.getPitch(),
+                player.isOnGround(),
+                player.horizontalCollision
+            ));
+
+            // Обновляем счетчики для следующих вызовов
+            lastRotationSentAt = System.currentTimeMillis();
+            updatePacketCounters(lastRotationSentAt);
+
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public boolean canRotateToBlock(ClientPlayerEntity player, BlockPos blockPos) {

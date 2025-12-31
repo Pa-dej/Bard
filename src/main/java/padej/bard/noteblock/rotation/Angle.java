@@ -8,7 +8,7 @@ public class Angle {
     private float pitch;
     
     public Angle(float yaw, float pitch) {
-        this.yaw = yaw;
+        this.yaw = MathHelper.wrapDegrees(yaw);
         this.pitch = MathHelper.clamp(pitch, -90.0f, 90.0f);
     }
     
@@ -21,7 +21,7 @@ public class Angle {
     }
     
     public void setYaw(float yaw) {
-        this.yaw = yaw;
+        this.yaw = MathHelper.wrapDegrees(yaw);
     }
     
     public void setPitch(float pitch) {

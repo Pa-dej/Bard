@@ -15,6 +15,7 @@ import net.minecraft.text.Text;
 import padej.bard.nbs.NBSSongManager;
 import padej.bard.nbs.NBSSong;
 import padej.bard.nbs.NBSNote;
+import padej.bard.practice.PracticeMode;
 
 import java.util.List;
 import java.util.Map;
@@ -180,17 +181,30 @@ public class BardCommand {
             NBSSong song = NBSSongManager.loadSong(songName);
             context.getSource().sendFeedback(Text.of("§7Песня загружена: " + song.header().songName()));
             
-            // Логика режима практики
-            float currentTempo = startTempo;
-            int cycleCount = 0;
+            // Создаем режим практики
+            PracticeMode practiceMode = new PracticeMode(songName, song, startTempo, endTempo, stepTempo, 4);
+            practiceMode.start();
             
-            while (currentTempo <= endTempo) {
+            // Получаем статистику
+            PracticeMode.PracticeStats stats = practiceMode.getStats();
+            context.getSource().sendFeedback(Text.of("§aРежим практики настроен на " + stats.getTotalCycles() + " циклов"));
+            
+            // Демонстрируем несколько циклов
+            int cycleCount = 0;
+            while (practiceMode.isActive() && cycleCount < 3) {
+                context.getSource().sendFeedback(Text.of("§7Цикл " + practiceMode.getCurrentCycle() + 
+                                                        ": темп " + practiceMode.getCurrentTempo() + " TPS"));
+                
+                if (!practiceMode.nextCycle()) {
+                    break;
+                }
                 cycleCount++;
-                context.getSource().sendFeedback(Text.of("§7Цикл " + cycleCount + ": темп " + currentTempo + " TPS"));
-                currentTempo += stepTempo;
             }
             
-            context.getSource().sendFeedback(Text.of("§aРежим практики настроен на " + cycleCount + " циклов"));
+            if (practiceMode.isActive()) {
+                context.getSource().sendFeedback(Text.of("§7... (остальные циклы будут выполнены автоматически)"));
+                practiceMode.complete();
+            }
             
         } catch (Exception e) {
             context.getSource().sendFeedback(Text.of("§cОшибка при загрузке песни: " + e.getMessage()));
